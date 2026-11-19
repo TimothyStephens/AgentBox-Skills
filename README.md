@@ -36,7 +36,6 @@ treat the repo as an Agent Plugins package with a stricter frontmatter schema).
 | `systematic-debugging` | obra/superpowers (MIT) | yes |
 | `verification-before-completion` | obra/superpowers (MIT) | yes |
 | `test-driven-development` | obra/superpowers (MIT) | yes |
-| `skill-creator` | anthropics/skills (Apache-2.0) | yes |
 | `webapp-testing` | anthropics/skills (Apache-2.0) | yes |
 | `differential-review` | trailofbits/skills (CC-BY-SA-4.0) | yes |
 | `insecure-defaults` | trailofbits/skills (CC-BY-SA-4.0), last skill version | yes |
@@ -151,3 +150,9 @@ loads.
   vendored file name that would collide is a reason to stop, not to rename.
 - ShareAlike: the Trail of Bits skills are CC-BY-SA-4.0; a modified copy must
   carry the same licence and attribution.
+
+## Agent-specific skills
+
+A skill only one agent can use lives in that agent's profile repo (`agentbox-profile-<agent>/skills/`),
+not here. `skill-creator` is one: its test-and-tune scripts call `claude -p`, so it moved to
+`agentbox-profile-claude` on 2026-11-19.
