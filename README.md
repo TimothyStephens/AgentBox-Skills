@@ -45,7 +45,7 @@ treat the repo as an Agent Plugins package with a stricter frontmatter schema).
 written for this repo. Commits, licences and what each
 vendored skill needs (tools, network, cross-references that do not resolve
 here) are in [THIRD_PARTY.md](THIRD_PARTY.md) — read it before relying on
-`webapp-testing` (needs Playwright) or `supply-chain-risk-auditor` (needs `uv`
+`webapp-testing` (needs Playwright: `image_playwright = true` in agentbox) or `supply-chain-risk-auditor` (needs `uv`
 or `python3`, and hosts outside the `packages` egress).
 
 ## How each agent consumes it

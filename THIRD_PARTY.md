@@ -146,14 +146,12 @@ None. Every file, `LICENSE.txt` included, is byte-identical to upstream.
 **Notes**
 
 - **Cross-references:** none.
-- **Tools:** needs the **Python `playwright` package and a Chromium it can
-  drive**. No agentbox image has the package. The OMP image has
-  `/usr/bin/chromium` (and the libraries Playwright needs), so
-  `pip install playwright` plus `chromium.launch(executable_path="/usr/bin/chromium")`
-  can work there; `playwright install chromium` downloads from Playwright's CDN,
-  which the `packages` egress mode does not allow. The Claude and Pi images
-  have no Chromium. Its commands are written as `python ...`, which only the
-  OMP image provides (others: `python3`). `scripts/with_server.py` starts the
+- **Tools:** needs Python Playwright, an opt-in part of agentbox-base (`image_playwright = true` in
+  agentbox.toml, then rebuild the base and agent images; agentbox decisions.md, 19 Nov). There it is
+  1.65.2 with headless Chromium only, already installed in `/opt/ms-playwright`, so `playwright install`
+  is neither needed nor possible in a session (and the CDN is outside `packages` egress anyway). Without
+  it the skill cannot run. `python` exists in every agent image (in agentbox-base since 19 Nov), so its
+  `python ...` commands work. `scripts/with_server.py` starts the
   server commands it is given with a shell.
 - **Triggering:** on requests to test a local web UI. No take-over instruction.
 
