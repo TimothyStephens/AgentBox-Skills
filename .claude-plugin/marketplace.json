@@ -1,0 +1,13 @@
+{
+  "name": "agentbox-skills",
+  "owner": {
+    "name": "Timothy Stephens"
+  },
+  "plugins": [
+    {
+      "name": "agentbox",
+      "source": "./",
+      "description": "Skills shared by every agentbox agent profile (Claude Code, OMP, Pi): repo onboarding, drift review, debugging, verification, TDD, security review and skill authoring."
+    }
+  ]
+}

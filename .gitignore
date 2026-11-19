@@ -1,0 +1,6 @@
+# Python bytecode from tools/check.py (and from any skill script run in place)
+__pycache__/
+*.pyc
+
+# Scratch artifacts: show-me writes its HTML files to .dev/show-me, EGM to .dev/docs.
+.dev/

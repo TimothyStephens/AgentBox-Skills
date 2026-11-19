@@ -1,0 +1,153 @@
+# agentbox-skills
+
+The skills shared by every agentbox agent profile — Claude Code
+(`agentbox-profile-claude`), OMP (`agentbox-profile-omp`) and Pi
+(`agentbox-profile-pi`) — in one repository, consumed by each profile as a
+plugin pinned to a commit sha. Before this repository the same skill
+directories were copied byte-identically into all three profiles.
+
+```text
+.claude-plugin/marketplace.json   the catalog: marketplace "agentbox-skills", one plugin "agentbox", source "./"
+.claude-plugin/plugin.json        the plugin manifest: name "agentbox"
+skills/<name>/SKILL.md            one directory per skill (plus any files it references)
+THIRD_PARTY.md                    provenance, licence and notes for every vendored skill
+tools/check.py                    offline consistency check (standard library only)
+tests/run.sh                      tests for tools/check.py
+```
+
+The plugin's source is the repository root, the same shape as
+`google/elephant-goldfish-model` (EGM), which all three profiles already load.
+Nothing else lives at the root that an agent would load: no `agents/`,
+`commands/`, `hooks/` or `.mcp.json` (Claude Code and OMP would load those from
+a plugin root), no `extensions/`, `prompts/`, `themes/` or `package.json` (Pi
+would load those from a package root), and no root `plugin.json` (OMP would
+treat the repo as an Agent Plugins package with a stricter frontmatter schema).
+`tools/check.py` refuses each of them.
+
+## Skills
+
+| Skill | Origin | Model-invocable |
+| --- | --- | --- |
+| `learn-repo` | agentbox | no (`disable-model-invocation: true`) |
+| `review-drift` | agentbox | no |
+| `show-me` | humanlayer/skills, locally changed | no |
+| `ub-mode` | unclebob/ub-mode, locally changed | no |
+| `mags-manifest-design` | TimothyStephens/MAGS-CodeDev | yes |
+| `systematic-debugging` | obra/superpowers (MIT) | yes |
+| `verification-before-completion` | obra/superpowers (MIT) | yes |
+| `test-driven-development` | obra/superpowers (MIT) | yes |
+| `skill-creator` | anthropics/skills (Apache-2.0) | yes |
+| `webapp-testing` | anthropics/skills (Apache-2.0) | yes |
+| `differential-review` | trailofbits/skills (CC-BY-SA-4.0) | yes |
+| `insecure-defaults` | trailofbits/skills (CC-BY-SA-4.0), last skill version | yes |
+| `supply-chain-risk-auditor` | trailofbits/skills (CC-BY-SA-4.0) | yes |
+
+`full-review`, `handoff` and `characterization-tests` are planned agentbox
+skills; the check accepts their absence. Commits, licences and what each
+vendored skill needs (tools, network, cross-references that do not resolve
+here) are in [THIRD_PARTY.md](THIRD_PARTY.md) — read it before relying on
+`webapp-testing` (needs Playwright) or `supply-chain-risk-auditor` (needs `uv`
+or `python3`, and hosts outside the `packages` egress).
+
+## How each agent consumes it
+
+Each profile's `plugins.toml` declares this repository; `ab profile install
+<agent>` clones it at the pinned sha into the host-owned tree that sessions
+mount read-only. `ref` is always a 40-character commit sha of this repository
+(never a branch or tag), the same in all three profiles.
+
+**Claude Code** (`agentbox-profile-claude/plugins.toml`) — a marketplace
+plugin. agentbox clones the catalog into
+`~/.config/agentbox/claude/plugins/agentbox-skills`, checks that
+`.claude-plugin/marketplace.json` names itself `agentbox-skills` and lists
+`agentbox`, and each session declares it to Claude Code through
+`extraKnownMarketplaces` (a `directory` source) and `enabledPlugins`. Claude
+Code reads the plugin in place.
+
+```toml
+[[plugin]]
+id = "agentbox@agentbox-skills"
+marketplace = "agentbox-skills"
+source = "TimothyStephens/AgentBox-Skills"
+ref = "<this repo's commit>"
+```
+
+**OMP** (`agentbox-profile-omp/plugins.toml`) — the same marketplace entry.
+OMP has no `.omp-plugin/marketplace.json` here and falls back to the
+Claude-format catalog; agentbox runs `omp plugin marketplace add <clone>` and
+`omp plugin install agentbox@agentbox-skills` against the image's OMP.
+
+```toml
+[[plugin]]
+id = "agentbox@agentbox-skills"
+marketplace = "agentbox-skills"
+source = "TimothyStephens/AgentBox-Skills"
+ref = "<this repo's commit>"
+```
+
+**Pi** (`agentbox-profile-pi/plugins.toml`) — Pi has no marketplaces, so a
+git checkout. With no `package.json` the repository is a package of
+conventional directories, and Pi loads its root `skills/`; agentbox clones it
+to `~/.pi/packages/git/agentbox-skills` and lists that path in the session's
+`settings.json` `packages`. Nothing runs (no `npm install` without a
+`package.json`).
+
+```toml
+[[repo]]
+name = "agentbox-skills"
+url = "https://github.com/TimothyStephens/AgentBox-Skills.git"
+ref = "<this repo's commit>"
+extension_dir = "."
+```
+
+## Invoking a skill
+
+| Agent | Explicit invocation | Notes |
+| --- | --- | --- |
+| Claude Code | `/agentbox:<skill>`, e.g. `/agentbox:learn-repo` | plugin skills are namespaced by the plugin name |
+| OMP | `/skill:<skill>`, e.g. `/skill:learn-repo` | on a name clash with another skill, the plugin copy is `/skill:agentbox/<skill>` |
+| Pi | `/skill:<skill>`, e.g. `/skill:learn-repo` | on a name clash, the first skill found wins and Pi warns |
+
+Skills without `disable-model-invocation: true` are also listed to the model,
+which loads them when their description matches the task.
+
+The profiles' own `skills/` still hold copies of the five shared skills until
+the profiles are switched over. While both exist: Claude Code shows both
+`/learn-repo` and `/agentbox:learn-repo`; OMP drops the plugin copy silently
+because it is identical; Pi keeps one and warns about the other. Remove the
+profile copies in the same change that adds the `plugins.toml` entry.
+
+## Updating
+
+1. Change skills here; run `bash tests/run.sh` (it runs `tools/check.py`);
+   commit and push.
+2. `ab profile install <agent> --resolve` (for each of `claude`, `omp`, `pi`)
+   prints each entry's pin beside this repository's current HEAD. Or
+   `git ls-remote https://github.com/TimothyStephens/AgentBox-Skills.git main`.
+3. Bump `ref` to that sha in all three profile repos' `plugins.toml`, commit,
+   and deploy each profile as usual (`./build.sh deploy`).
+4. `ab profile install claude`, `ab profile install omp`, `ab profile install pi`.
+   A running session keeps the tree it started with; the next session gets the
+   new one.
+
+`.claude-plugin/plugin.json`'s `version` is informational: Claude Code reads a
+directory marketplace in place, and `ab profile install` rebuilds OMP's and
+Pi's trees from scratch, so the pinned sha — not the version — decides what
+loads.
+
+## Vendoring policy
+
+- A vendored skill is a verbatim copy of the upstream skill directory at a
+  pinned commit, with upstream's licence file in the directory. No vendored
+  file is edited; a skill we need to change is either written as our own or
+  listed in THIRD_PARTY.md with every edit (as `show-me` and `ub-mode`).
+- Every vendored skill has a `## skills/<name>` section in THIRD_PARTY.md:
+  source URL, path, 40-character commit, licence and file, date, local
+  changes, its `disable-model-invocation` setting, and what matters for use
+  under agentbox. `tools/check.py` enforces the licence file and the sha.
+- Downloaded content is untrusted: read it, never run its scripts to vendor or
+  check it.
+- A skill name must not collide with another skill here or in the profiles; a
+  vendored file name that would collide is a reason to stop, not to rename.
+- ShareAlike: the Trail of Bits skills are CC-BY-SA-4.0; a modified copy must
+  carry the same licence and attribution.
