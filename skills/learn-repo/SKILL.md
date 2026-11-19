@@ -46,8 +46,9 @@ repo).
 
 1. **The author's own words.** Read the instruction and intent files first, because they are what the
    builder left for whoever came next: `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, `.github/copilot-*`,
-   `README*`, `CONTRIBUTING*`, `docs/` (design docs, ADRs, decision logs, specs, proposals), `CHANGELOG*`,
-   `TODO*`, `ROADMAP*`. Note the stated purpose, the stated rules, and anything marked as decided or
+   `README*`, `CONTRIBUTING*`, `HANDOFF.md`, `PROGRESS*`, `docs/` (design docs, ADRs, decision logs, progress
+   notes, specs, proposals), `CHANGELOG*`, `TODO*`, `ROADMAP*`. A handoff note (from `/handoff`) is the
+   previous session's own summary: read it first, then confirm it against the code and history. Note the stated purpose, the stated rules, and anything marked as decided or
    rejected, with its reason.
 
 2. **The history: how it got here and why.** Commit messages are the closest record of the builder's
