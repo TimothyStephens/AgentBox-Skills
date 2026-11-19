@@ -45,10 +45,10 @@ MARKETPLACE = "agentbox-skills"
 PLUGIN = "agentbox"
 
 # Skills written for agentbox (or carried over from the profiles), not vendored
-# from a third party. REQUIRED must exist; PLANNED may be absent until added.
-REQUIRED_OWN = {"learn-repo", "show-me", "ub-mode", "review-drift", "mags-manifest-design"}
-PLANNED_OWN = {"full-review", "handoff", "characterization-tests"}
-OUR_SKILLS = REQUIRED_OWN | PLANNED_OWN
+# from a third party. Every one must exist.
+REQUIRED_OWN = {"learn-repo", "show-me", "ub-mode", "review-drift", "mags-manifest-design",
+                "full-review", "handoff", "characterization-tests"}
+OUR_SKILLS = REQUIRED_OWN
 
 LICENSE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md")
 DESCRIPTION_MAX = 1024

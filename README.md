@@ -42,8 +42,8 @@ treat the repo as an Agent Plugins package with a stricter frontmatter schema).
 | `insecure-defaults` | trailofbits/skills (CC-BY-SA-4.0), last skill version | yes |
 | `supply-chain-risk-auditor` | trailofbits/skills (CC-BY-SA-4.0) | yes |
 
-`full-review`, `handoff` and `characterization-tests` are planned agentbox
-skills; the check accepts their absence. Commits, licences and what each
+`full-review`, `handoff` and `characterization-tests` are agentbox's own,
+written for this repo. Commits, licences and what each
 vendored skill needs (tools, network, cross-references that do not resolve
 here) are in [THIRD_PARTY.md](THIRD_PARTY.md) — read it before relying on
 `webapp-testing` (needs Playwright) or `supply-chain-risk-auditor` (needs `uv`

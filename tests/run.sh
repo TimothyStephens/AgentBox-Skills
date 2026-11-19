@@ -98,10 +98,10 @@ expect_fail "skill: directory without SKILL.md" "$fx" "empty-dir: no SKILL.md"
 fx="$(fixture)"; rm -r "$fx/skills/review-drift"
 expect_fail "skill: a required shared skill is missing" "$fx" "review-drift: missing"
 
-fx="$(fixture)"; rm -rf "$fx/skills/full-review" "$fx/skills/handoff" "$fx/skills/characterization-tests"
-expect_pass "skill: planned own skills may be absent (pass)" "$fx"
+fx="$(fixture)"; rm -r "$fx/skills/full-review"
+expect_fail "skill: a new own skill is required too" "$fx" "full-review: missing"
 
-fx="$(fixture)"; mkdir "$fx/skills/handoff"; printf -- '---\nname: handoff\ndescription: Hand off.\n---\n' >"$fx/skills/handoff/SKILL.md"
+fx="$(fixture)"; printf -- '---\nname: handoff\ndescription: Hand off.\n---\n' >"$fx/skills/handoff/SKILL.md"
 expect_pass "skill: an own skill needs no LICENSE or THIRD_PARTY section (pass)" "$fx"
 
 # --- vendored skills --------------------------------------------------------
