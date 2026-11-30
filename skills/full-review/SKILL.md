@@ -14,6 +14,10 @@ disable-model-invocation: true
 
 # full-review
 
+This skill comes from the `agentbox` plugin, which a `lockdown` session (or one started with
+`--no-profile` or `profile = "off"`) does not load. When you suggest running it again, or set up
+the fresh review session for it, say that the session must not be one of those, or the skill will not be there.
+
 You are reviewing code you did not write, from a session that does not know how its author thought
 about it. Judge what the code does against the repo's own rules and against what correct code would
 do, not against the author's account of it.
@@ -72,7 +76,11 @@ you do not have, or deletes data. If a target's effect is unclear, read it befor
 check cannot run, record why; that is a coverage gap, not a pass.
 
 For `whole` or a branch, compare against the base if a check fails: a failure that already exists on
-the base is reported as pre-existing, not as a finding against the change.
+the base is reported as pre-existing, not as a finding against the change. Run the base in a
+separate worktree, `git worktree add <tmp-dir> <base>` (a new directory outside the repo, e.g. from
+`mktemp -d`), and `git worktree remove <tmp-dir>` afterwards. Never `git stash`, `git checkout` or
+`git reset` in the live tree: this review is read-only, and the tree may hold the user's
+uncommitted work.
 
 Record for each tool: the exact command, pass/fail, and the count of errors or failures. Tool
 findings on changed lines go into the candidate list with confidence 100 (they need no disproof,

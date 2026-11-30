@@ -53,6 +53,8 @@ Search for patterns in `**/config/`, `**/auth/`, `**/database/`, and env files:
 - **Weak defaults:** `DEBUG.*=.*true`, `AUTH.*=.*false`, `CORS.*=.*\*`
 - **Crypto algorithms:** `MD5|SHA1|DES|RC4|ECB` in security contexts
 
+In env files (`.env`, `.env.*`, `*.env`), list matching file names only (`grep -l`); never open or print them, since a matching line is the secret value itself. The findings are in the code that consumes those variables.
+
 Tailor search approach based on discovery results.
 
 Focus on production-reachable code, not test fixtures or example files.

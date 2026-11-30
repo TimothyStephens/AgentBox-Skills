@@ -44,13 +44,13 @@ launcher's mask patterns, a `secrets/` directory, `id_*`).
 | `show-me` | humanlayer/skills, locally changed | no |
 | `ub-mode` | unclebob/ub-mode, locally changed | no |
 | `mags-manifest-design` | TimothyStephens/MAGS-CodeDev | yes |
-| `systematic-debugging` | obra/superpowers (MIT) | yes |
+| `systematic-debugging` | obra/superpowers (MIT), locally changed | yes |
 | `verification-before-completion` | obra/superpowers (MIT) | yes |
 | `test-driven-development` | obra/superpowers (MIT) | yes |
-| `webapp-testing` | anthropics/skills (Apache-2.0) | yes |
+| `webapp-testing` | anthropics/skills (Apache-2.0), locally changed | yes |
 | `differential-review` | trailofbits/skills (CC-BY-SA-4.0) | yes |
-| `insecure-defaults` | trailofbits/skills (CC-BY-SA-4.0), last skill version | yes |
-| `supply-chain-risk-auditor` | trailofbits/skills (CC-BY-SA-4.0) | yes |
+| `insecure-defaults` | trailofbits/skills (CC-BY-SA-4.0), last skill version, locally changed | yes |
+| `supply-chain-risk-auditor` | trailofbits/skills (CC-BY-SA-4.0), locally changed | yes |
 
 `full-review`, `handoff` and `characterization-tests` are agentbox's own,
 written for this repo. Commits, licences and what each
@@ -121,11 +121,15 @@ extension_dir = "."
 Skills without `disable-model-invocation: true` are also listed to the model,
 which loads them when their description matches the task.
 
-The profiles' own `skills/` still hold copies of the five shared skills until
-the profiles are switched over. While both exist: Claude Code shows both
-`/learn-repo` and `/agentbox:learn-repo`; OMP drops the plugin copy silently
-because it is identical; Pi keeps one and warns about the other. Remove the
-profile copies in the same change that adds the `plugins.toml` entry.
+**Not in lockdown.** A `lockdown` session (and one started with `--no-profile`
+or `profile = "off"`) loads no plugins, so none of these skills is there:
+`/agentbox:<skill>` and `/skill:<skill>` find nothing. Run them in a normal
+session.
+
+The profiles' own `skills/` no longer hold copies of the shared skills: they
+were removed in the same change that added the `plugins.toml` entries
+(2026-11-19; in `agentbox-profile-omp`, commit `4358181`). Only
+agent-specific skills live there now (see below).
 
 ## Updating
 

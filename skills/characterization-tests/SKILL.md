@@ -94,7 +94,10 @@ stable.
 
 All new tests must pass on the code as it is now, before any change. If one fails, the test is wrong,
 not the code. If the change is already partly made in the working tree, characterize against the
-last commit (`git stash` or a separate worktree) and say which you used.
+last commit in a separate worktree: `git worktree add <tmp-dir> HEAD` (a new directory outside the
+repo, e.g. from `mktemp -d`), run the tests there, then `git worktree remove <tmp-dir>`. Never
+`git stash`, `git checkout` or `git reset` in the live tree: the uncommitted change is the user's,
+and moving it is how it gets lost. Say that you used a worktree.
 
 If the user's or repo's rules say to commit after a green step, commit the tests alone, before the
 change, so the diff of the change shows the pinned behaviour moving.

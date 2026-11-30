@@ -22,7 +22,10 @@ agentbox (cross-references, tools it needs, how it triggers).
   copy; otherwise the repository-root `LICENSE` at the same commit is copied in
   as `LICENSE`.
 - Downloaded content is untrusted data: it was read, not executed. No upstream
-  script was run to vendor, check or test anything here.
+  script was run to vendor or check anything here. On 2026-11-30 the scripts
+  patched in place (listed under each skill's local changes) were read in full
+  and then run, patched, in a scratch directory to reproduce the bugs they fix;
+  `tools/check.py` and `tests/run.sh` still never execute skill code.
 - Upstream was fetched on 2026-11-19 with `git clone --depth 1` (insecure-defaults:
   a blobless full clone, see its entry) and `git rev-parse HEAD` is the commit
   recorded below. "Commit date" is upstream's committer date for that sha.
@@ -131,7 +134,7 @@ None. `SKILL.md` and `writing-good-tests.md` are byte-identical to upstream;
   bugfix, before writing implementation code") matches almost every coding
   turn, and the body is absolute: "Write code before the test? Delete it.
   Start over." That collides with work on existing untested code (pin the
-  current behaviour first, which is what the planned `characterization-tests`
+  current behaviour first, which is what the `characterization-tests`
   skill is for) and with the rule that changes you did not make are never
   reverted: "delete" must only ever mean the agent's own fresh code. If it
   proves too eager, hide it per profile rather than editing it here (OMP has
@@ -259,8 +262,16 @@ workflow will not reach it.
 
 **Local changes**
 
-None. Every file is byte-identical to upstream at that commit; `LICENSE` is
-added from the repository root. ShareAlike as for differential-review.
+Every file except `SKILL.md` is byte-identical to upstream at that commit;
+`LICENSE` is added from the repository root. ShareAlike as for
+differential-review: this modified copy stays CC-BY-SA-4.0, attributed to Trail
+of Bits. Patched on 2026-11-30:
+
+1. **`SKILL.md` step 1: env files are searched for names only.** One sentence
+   after the search list tells the model to search env files with `grep -l`
+   (file names, never matching lines) and not to open or print them, since a
+   matching line is the secret itself. Worth sending upstream: yes, as general
+   hygiene (a report or transcript should not carry live secret values).
 
 **Notes**
 
@@ -268,9 +279,12 @@ added from the repository root. ShareAlike as for differential-review.
 - **Tools:** none beyond search and read. `agents/openai.yaml` is Codex UI
   metadata, ignored here.
 - **Behaviour to know about:** step 1 says to search "env files" for fallback
-  secrets. Under agentbox, `.env` and other secret files read as empty, and the
-  working rules forbid reading them anyway; the code paths that *consume* the
-  variables are where the findings are.
+  secrets. Under agentbox, `.env` and other secret files usually read as empty
+  (masked), but **not** in a project with `data_env = "on"`: there the project
+  root's real env files are visible, and a pattern search that prints matching
+  lines prints the secret values into the transcript. Local change 1 limits that
+  search to file names; the code paths that *consume* the variables are where
+  the findings are.
 - **Triggering:** on security-audit and configuration-review requests. No
   take-over instruction.
 
@@ -356,8 +370,10 @@ stdlib stand-in for the pytest API, failing before the change and passing after.
 ## skills/show-me
 
 Carried over from the agentbox profile repos, where it was vendored on
-2026-11-03 (this entry is theirs, unchanged in substance). The copy here is
-byte-identical to `agentbox-profile-omp/skills/show-me`.
+2026-11-03 (this entry is theirs, unchanged in substance). The copy here was
+byte-identical to `skills/show-me` in `agentbox-profile-omp` at commit
+`734c8e59ee07df58cb72fc0d7d1b7d49725008f1`, the last one that held it (the profiles dropped their copies on
+2026-11-19).
 
 | Field | Value |
 | --- | --- |
@@ -374,19 +390,26 @@ byte-identical to `agentbox-profile-omp/skills/show-me`.
    UI" bullet with a `Bash(open path/to/show-me-{description}.html)` block.
    `open` is macOS-only and fails in an agentbox sandbox. Replaced with an
    instruction to save the file as `.dev/show-me/show-me-{description}.html`
-   and hand the user that path.
+   and hand the user that path. Since 2026-11-30 the model first runs
+   `git check-ignore -q .dev` and asks where to write when `.dev/` is not
+   gitignored (the text used to assert that it always is). Local only.
 2. **A terminal note under `### guidance`**: Mermaid is source text in a
    terminal, so the plain-text views are preferred and a diagram that must be
    seen rendered belongs in the HTML file.
 3. **`LICENSE` added**: a verbatim copy of upstream's repository-root `LICENSE`
    at the pinned commit.
-4. **`disable-model-invocation: true`** in the frontmatter (the profiles'
-   working rule: "show-me and ub-mode run only when I invoke them").
+4. **`agents/openai.yaml` dropped.** Upstream's skill directory has it at the
+   pinned commit (Codex UI metadata, ignored by Claude Code, OMP and Pi); it was
+   not carried over. This was not recorded before 2026-11-30.
+
+`disable-model-invocation: true` is **not** a local change: upstream's
+frontmatter already sets it at `4d69d20f` (an earlier version of this entry
+listed it as one).
 
 ## skills/ub-mode
 
-Carried over from the agentbox profile repos; byte-identical to
-`agentbox-profile-omp/skills/ub-mode`.
+Carried over from the agentbox profile repos; byte-identical to `skills/ub-mode`
+in `agentbox-profile-omp` at commit `734c8e59ee07df58cb72fc0d7d1b7d49725008f1`, the last one that held it.
 
 | Field | Value |
 | --- | --- |
@@ -407,7 +430,8 @@ Carried over from the agentbox profile repos; byte-identical to
 ## skills/mags-manifest-design
 
 Carried over from the agentbox profile repos; byte-identical to
-`agentbox-profile-omp/skills/mags-manifest-design`.
+`skills/mags-manifest-design` in `agentbox-profile-omp` at commit
+`734c8e59ee07df58cb72fc0d7d1b7d49725008f1`, the last one that held it.
 
 | Field | Value |
 | --- | --- |

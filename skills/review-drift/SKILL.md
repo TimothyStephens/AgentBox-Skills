@@ -9,6 +9,10 @@ disable-model-invocation: true
 
 # review-drift
 
+This skill comes from the `agentbox` plugin, which a `lockdown` session (or one started with
+`--no-profile` or `profile = "off"`) does not load. When you suggest running it again, or set up
+a reviewer project for it, say that the session must not be one of those, or the skill will not be there.
+
 You are reviewing work you did not write, and you should not know how its author thought
 about it. That is the point: judge what the code and its history do against what was asked,
 not against the author's account of it.
