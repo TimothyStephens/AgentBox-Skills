@@ -25,6 +25,7 @@ Notes earned by getting them wrong first:
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -207,12 +208,24 @@ class Http:
         if payload is not None:
             request.add_header("Content-Type", "application/json")
         try:
-            with self.opener.open(request, timeout=TIMEOUT) as resp:
-                return _Response(resp.status, resp.read().decode("utf-8", "replace"), resp.headers)
-        except urllib.error.HTTPError as exc:
-            with exc:
-                return _Response(exc.code, exc.read().decode("utf-8", "replace"), exc.headers)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            try:
+                with self.opener.open(request, timeout=TIMEOUT) as resp:
+                    return _Response(
+                        resp.status, resp.read().decode("utf-8", "replace"), resp.headers
+                    )
+            except urllib.error.HTTPError as exc:
+                with exc:
+                    return _Response(exc.code, exc.read().decode("utf-8", "replace"), exc.headers)
+        # http.client.HTTPException covers a truncated body (IncompleteRead) and a garbled
+        # status line; ValueError an invalid URL or header. Both are transport failures,
+        # so they read as unavailable rather than escaping as a traceback.
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            http.client.HTTPException,
+            ValueError,
+        ) as exc:
             self.stats["errors"] += 1
             raise Unavailable(f"request failed: {exc}") from exc
 
@@ -456,9 +469,12 @@ def depsdev_repo(http: Http, ecosystem: str, name: str, version: str | None) -> 
         raise Unavailable(f"no deps.dev lookup for {ecosystem} without a resolved version")
     if system == "go" and not version.startswith("v"):
         version = f"v{version}"
-    quoted = name.replace("/", "%2F")
+    # Percent-encode every reserved character: a name or version carrying `?`, `#` or
+    # `..` would otherwise change which resource is asked for.
+    quoted = urllib.parse.quote(name, safe="")
+    quoted_version = urllib.parse.quote(version, safe="")
     doc = http.get_json(
-        f"https://api.deps.dev/v3alpha/systems/{system}/packages/{quoted}/versions/{version}"
+        f"https://api.deps.dev/v3alpha/systems/{system}/packages/{quoted}/versions/{quoted_version}"
     )
     for project in doc.get("relatedProjects") or []:
         if project.get("relationType") != "SOURCE_REPO":

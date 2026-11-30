@@ -257,6 +257,68 @@ def test_uv_lock_non_registry_sources_are_unverifiable(tmp_path: Path):
     assert by_name["real"].non_registry_reason is None
 
 
+def test_npm_direct_dep_from_a_private_registry_is_non_registry(tmp_path: Path):
+    """agentbox local change: a range spec whose locked tarball is not on the public
+    registry is a private-registry package and must not be looked up publicly."""
+    (tmp_path / "package.json").write_text(
+        json.dumps({"dependencies": {"@acme/internal": "^1.0.0", "left-pad": "^1.3.0"}})
+    )
+    private = "https://npm.acme.example/@acme/internal/-/internal-1.2.0.tgz"
+    (tmp_path / "package-lock.json").write_text(
+        json.dumps(
+            {
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {},
+                    "node_modules/@acme/internal": {
+                        "version": "1.2.0",
+                        "resolved": private,
+                        "integrity": "sha512-fake",
+                    },
+                    "node_modules/left-pad": registry_entry("left-pad", "1.3.0"),
+                },
+            }
+        )
+    )
+    deps, _ = parse_npm(tmp_path)
+    by_name = {d.name: d for d in deps}
+    assert private in by_name["@acme/internal"].non_registry_reason
+    assert "not the npm registry" in by_name["@acme/internal"].non_registry_reason
+    assert by_name["left-pad"].non_registry_reason is None
+    assert by_name["left-pad"].version == "1.3.0"
+
+
+def test_uv_lock_private_index_is_not_pypi(tmp_path: Path):
+    """agentbox local change: uv records every index as `registry`; only pypi.org is
+    the public registry PyPI-keyed data describes."""
+    (tmp_path / "uv.lock").write_text(
+        "\n".join(
+            [
+                "[[package]]",
+                'name = "corp-lib"',
+                'version = "1.0.0"',
+                'source = { registry = "https://pypi.corp.example/simple" }',
+                "",
+                "[[package]]",
+                'name = "requests"',
+                'version = "2.0.0"',
+                'source = { registry = "https://pypi.org/simple" }',
+            ]
+        )
+    )
+    packages, unverifiable, _, _ = _uv_all_locked(tmp_path)
+    assert [n for _, n, _, _ in packages] == ["requests"]
+    assert [e["name"] for e in unverifiable] == ["corp-lib"]
+    assert "pypi.corp.example" in unverifiable[0]["reason"]
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "0"\ndependencies = ["corp-lib", "requests"]\n'
+    )
+    deps, _ = parse_pypi(tmp_path)
+    by_name = {d.name: d for d in deps}
+    assert "pypi.corp.example" in by_name["corp-lib"].non_registry_reason
+    assert by_name["requests"].non_registry_reason is None
+
+
 # ----------------------------------------------------------------------- Go parsing
 
 GOMOD = """\

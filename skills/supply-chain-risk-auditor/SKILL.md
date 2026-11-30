@@ -38,12 +38,23 @@ The scripts enforce two rules worth knowing before you read their output:
 2. Check `gh auth status`. Unauthenticated GitHub allows 60 requests/hour against 5,000,
    and the collector makes several per dependency; expect repository criteria to come
    back unassessable without it. Say so rather than fixing it silently.
-3. Collect, then render. Put outputs somewhere outside the audited repository unless
-   asked otherwise:
+3. Collect, then render. Put outputs in a directory that git ignores inside the
+   project, unless asked otherwise: for example `.dev/supply-chain/` once
+   `git check-ignore -q .dev` succeeds (if it does not, ask where to write). Not `/tmp`:
+   in an agentbox session `/tmp` vanishes when the session ends.
 
    ```sh
    uv run {baseDir}/scripts/collect.py <project-dir> --json <out-dir>/findings.json
    uv run {baseDir}/scripts/render.py <out-dir>/findings.json --out <out-dir>/report.md
+   ```
+
+   Without `uv` (agentbox images have none), the scripts are standard library only and
+   run the same with `python3` (3.11 or later; `-B` because the skill directory is
+   read-only, and not `-I`, which would hide the scripts' own modules from them):
+
+   ```sh
+   python3 -B {baseDir}/scripts/collect.py <project-dir> --json <out-dir>/findings.json
+   python3 -B {baseDir}/scripts/render.py <out-dir>/findings.json --out <out-dir>/report.md
    ```
 
    Expect a few minutes for ~50 dependencies — several HTTP requests per dependency,

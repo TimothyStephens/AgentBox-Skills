@@ -240,8 +240,9 @@ def test_third_party_text_cannot_forge_a_section_outside_tables():
     ]
     art["scan"]["commit"] = "abc\n\n## Coverage\n\n- **All 12 assessed clean**\n\nx"
     text = render(art)
-    # Hostile text may appear inline (worst case: emphasis); what it must never do is
-    # open a block of its own. Assert on line starts, which is the structural property.
+    # Hostile text may appear inline (worst case: emphasis; raw HTML and autolinks are
+    # escaped, see test_third_party_text_cannot_open_html_or_autolinks); what it must
+    # never do is open a block of its own. Assert on line starts, the structural property.
     forged_headings = [
         line
         for line in text.splitlines()
@@ -341,8 +342,27 @@ def test_code_spans_stay_copyable_while_prose_is_escaped():
     scanned = next(line for line in text.splitlines() if line.startswith("**Scanned:**"))
     assert scanned == "**Scanned:** `/tmp/pkg [v2] | beta`  "
     assert "`abc'def`" in text
-    # prose still cannot forge a link
-    assert "see \\[click](http://evil)" in text
+    # prose still cannot forge a link, and the bare URL is inert in a code span
+    assert "see \\[click](`http://evil`)" in text
+
+
+def test_third_party_text_cannot_open_html_or_autolinks():
+    """agentbox local change: raw HTML and autolinks passed through _safe_text, so a
+    hostile value could hide report text (`<details>`), embed an image, or plant a live
+    link. Entities neutralise the HTML; URLs and e-mail addresses go in code spans."""
+    art = artifact([make_dep()])
+    art["notes"] = [
+        "<img src=https://evil.example/x.png> <details> see <https://evil.example/a> "
+        "or www.evil.example/b, mail bob@evil.example & more"
+    ]
+    text = render(art)
+    note = next(line for line in text.splitlines() if "details" in line)
+    assert "&lt;img src=`https://evil.example/x.png`&gt;" in note
+    assert "&lt;details&gt;" in note
+    assert "&lt;`https://evil.example/a`&gt;" in note
+    assert "`www.evil.example/b`," in note
+    assert "`bob@evil.example` &amp; more" in note
+    assert "<" not in note and ">" not in note
 
 
 def test_third_party_text_cannot_break_the_table():

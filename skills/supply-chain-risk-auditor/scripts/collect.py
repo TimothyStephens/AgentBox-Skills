@@ -27,6 +27,7 @@ import re
 import sys
 import tempfile
 import tomllib
+import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -85,6 +86,38 @@ def _npm_locked_versions(project: Path) -> dict[str, str]:
     return {}
 
 
+NPM_REGISTRY = "https://registry.npmjs.org/"
+
+
+def _npm_locked_resolved(project: Path) -> dict[str, str]:
+    """Top-level lockfile entry -> its `resolved` URL, where the lockfile records one.
+
+    A direct dependency declared with a plain version range can still resolve from a
+    private registry (an `.npmrc` scope or registry setting); the lockfile's
+    `resolved` URL is what says so, and such a package must not be looked up on the
+    public registry by name.
+    """
+    for name in ("package-lock.json", "npm-shrinkwrap.json"):
+        path = project / name
+        if not path.exists():
+            continue
+        data = _read_json(path)
+        out: dict[str, str] = {}
+        for key, entry in (data.get("packages") or {}).items():
+            if (
+                key.startswith("node_modules/")
+                and "/node_modules/" not in key
+                and isinstance(entry, dict)
+                and entry.get("resolved")
+            ):
+                out[key.removeprefix("node_modules/")] = str(entry["resolved"])
+        for pkg, entry in (data.get("dependencies") or {}).items():
+            if isinstance(entry, dict) and entry.get("resolved") and pkg not in out:
+                out[pkg] = str(entry["resolved"])
+        return out
+    return {}
+
+
 # One lockfile-resolved package: (ecosystem, name, version, dev-only or None).
 LockedPackage = tuple[str, str, str, bool | None]
 # A lockfile entry whose registry existence cannot be attested, with the reason.
@@ -126,7 +159,7 @@ def _npm_all_locked(
                 continue
             name = entry.get("name") or key.rsplit("node_modules/", 1)[1]
             resolved = str(entry.get("resolved") or "")
-            if entry.get("integrity") and resolved.startswith("https://registry.npmjs.org/"):
+            if entry.get("integrity") and resolved.startswith(NPM_REGISTRY):
                 out.append(("npm", name, entry["version"], bool(entry.get("dev"))))
             else:
                 unverifiable.append(
@@ -139,7 +172,7 @@ def _npm_all_locked(
                             f"npm registry, so registry-keyed advisory data does not "
                             f"apply to it"
                         )
-                        if not resolved.startswith("https://registry.npmjs.org/")
+                        if not resolved.startswith(NPM_REGISTRY)
                         else "lockfile entry carries no integrity hash",
                     }
                 )
@@ -191,6 +224,7 @@ def parse_npm(project: Path) -> tuple[list[Dependency], list[str]]:
         return [], []
     data = _read_json(manifest)
     locked = _npm_locked_versions(project)
+    resolved = _npm_locked_resolved(project)
     deps: list[Dependency] = []
     notes: list[str] = []
     fields = (("dependencies", False), ("devDependencies", True), ("optionalDependencies", False))
@@ -199,7 +233,7 @@ def parse_npm(project: Path) -> tuple[list[Dependency], list[str]]:
         if not isinstance(table, dict):
             raise SystemExit(f"error: {manifest}: '{field_name}' is not a table of name -> spec")
         for name, spec in table.items():
-            dep, note = _npm_dependency(name, str(spec), is_dev, locked)
+            dep, note = _npm_dependency(name, str(spec), is_dev, locked, resolved)
             if dep:
                 deps.append(dep)
             if note:
@@ -215,7 +249,11 @@ def parse_npm(project: Path) -> tuple[list[Dependency], list[str]]:
 
 
 def _npm_dependency(
-    name: str, spec: str, is_dev: bool, locked: dict[str, str]
+    name: str,
+    spec: str,
+    is_dev: bool,
+    locked: dict[str, str],
+    resolved: dict[str, str] | None = None,
 ) -> tuple[Dependency | None, str | None]:
     kind = _npm_spec_kind(spec)
     declared = name
@@ -229,6 +267,11 @@ def _npm_dependency(
         kind = "registry"
     else:
         note = None
+    # The lockfile keys the declared name; a registry-shaped spec whose locked tarball
+    # comes from anywhere but the public registry is a private-registry package.
+    locked_url = (resolved or {}).get(declared, "")
+    if kind == "registry" and locked_url and not locked_url.startswith(NPM_REGISTRY):
+        kind, spec = "non-registry", locked_url
     if kind == "non-registry":
         reason = f"resolves from {spec}, not the npm registry"
         return (
@@ -401,6 +444,25 @@ def _uv_lock_versions(project: Path) -> dict[str, str]:
     }
 
 
+PYPI_HOSTS = ("pypi.org", "www.pypi.org")
+
+
+def _uv_source_phrase(source: dict) -> str | None:
+    """How a uv.lock `source` table reads in a reason ("a git source", "the registry
+    https://..."), or None when the entry resolves from PyPI itself or is the project.
+
+    uv records every index as `registry`, including a private one; only pypi.org is
+    the public registry that PyPI-keyed data describes.
+    """
+    if source.get("editable") or source.get("virtual"):
+        return None
+    registry = source.get("registry")
+    if registry:
+        host = urllib.parse.urlsplit(str(registry)).hostname or ""
+        return None if host in PYPI_HOSTS else f"the registry {registry}"
+    return f"a {next(iter(source), 'unknown')} source"
+
+
 def _uv_non_registry_sources(project: Path) -> dict[str, str]:
     """Canonical name -> source kind for uv.lock entries that do not resolve from PyPI.
 
@@ -413,12 +475,9 @@ def _uv_non_registry_sources(project: Path) -> dict[str, str]:
         return {}
     out: dict[str, str] = {}
     for pkg in _read_toml(lock).get("package") or []:
-        source = pkg.get("source") or {}
-        if not pkg.get("name") or source.get("registry"):
-            continue
-        if source.get("editable") or source.get("virtual"):
-            continue
-        out[normalize_pypi_name(pkg["name"])] = next(iter(source), "unknown")
+        phrase = _uv_source_phrase(pkg.get("source") or {})
+        if pkg.get("name") and phrase:
+            out[normalize_pypi_name(pkg["name"])] = phrase
     return out
 
 
@@ -446,17 +505,17 @@ def _uv_all_locked(
         if source.get("editable") or source.get("virtual"):
             continue
         name = normalize_pypi_name(pkg["name"])
-        if source.get("registry"):
+        phrase = _uv_source_phrase(source)
+        if phrase is None:
             out.append(("PyPI", name, pkg["version"], None))
         else:
-            kind = next(iter(source), "unknown")
             unverifiable.append(
                 {
                     "ecosystem": "PyPI",
                     "name": name,
                     "version": pkg["version"],
                     "reason": (
-                        f"resolves from a {kind} source, not PyPI, so PyPI-keyed "
+                        f"resolves from {phrase}, not PyPI, so PyPI-keyed "
                         f"advisory data does not apply to it"
                     ),
                 }
@@ -479,7 +538,7 @@ def parse_pypi(project: Path) -> tuple[list[Dependency], list[str]]:
         if url:
             reason = f"resolves from {url}, not PyPI"
         elif canonical in non_registry:
-            reason = f"resolves from a {non_registry[canonical]} source, not PyPI"
+            reason = f"resolves from {non_registry[canonical]}, not PyPI"
         if reason:
             notes.append(f"`{canonical}` {reason}, so no registry or advisory data applies to it.")
         deps.append(

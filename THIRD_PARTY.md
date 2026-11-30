@@ -288,10 +288,40 @@ added from the repository root. ShareAlike as for differential-review.
 
 **Local changes**
 
-None. Every file is byte-identical to upstream; `LICENSE` is added from the
-repository root. Upstream's plugin-level `evals/` (fixtures and `evals.json`)
-is outside the skill directory and not vendored; the skill does not reference
-it.
+`LICENSE` is added from the repository root. Upstream's plugin-level `evals/`
+(fixtures and `evals.json`) is outside the skill directory and not vendored;
+the skill does not reference it. Patched on 2026-11-30 (ShareAlike: this
+modified copy stays CC-BY-SA-4.0, attributed to Trail of Bits):
+
+1. **`scripts/collect.py`: private-registry packages are non-registry.** A
+   direct npm dependency with a plain range ignored the lockfile's `resolved`
+   URL, and every uv.lock `registry` source was treated as PyPI, so a package
+   from a private registry or index was looked up publicly by name (a
+   same-named public package's advisories and publishers attributed to it).
+   Now a top-level lockfile entry resolved from anywhere but
+   `https://registry.npmjs.org/`, and a uv registry whose host is not
+   `pypi.org`, are non-registry in both the direct and the lockfile readers.
+   Worth sending upstream: yes.
+2. **`scripts/render.py`: `_safe_text` escapes HTML and defuses autolinks.**
+   It passed raw HTML and `<https://...>`/bare-URL/e-mail autolinks through, so
+   registry-controlled text could hide report content, embed images or plant
+   live links. Now `&`, `<`, `>` are entity-escaped and URLs and e-mail
+   addresses go in code spans; the docstring and the comment in
+   `test_render.py` that called emphasis the worst case are corrected. Worth
+   sending upstream: yes.
+3. **`scripts/sources.py`: more transport failures read as unavailable, and
+   deps.dev paths are percent-encoded.** `_open` let `http.client.HTTPException`
+   (a truncated body, a garbled status line) and `ValueError` (a bad URL) escape
+   as a traceback; `depsdev_repo` escaped only `/` in the name and nothing in the
+   version. Worth sending upstream: yes.
+4. **`SKILL.md` step 3: the `python3 -B` invocation beside `uv run`, and
+   outputs in a gitignored directory in the project** (not `/tmp`, which an
+   agentbox session discards). Local only: it is about agentbox's images.
+
+Tests for 1 to 3 were added to `scripts/test_collect.py`, `test_render.py` and
+`test_sources.py`. pytest is not installed in agentbox, so they have **not run
+under pytest**; they ran (with the upstream suites, 112 cases) under a small
+stdlib stand-in for the pytest API, failing before the change and passing after.
 
 **Notes**
 
@@ -301,8 +331,9 @@ it.
   - The workflow runs `uv run {baseDir}/scripts/collect.py ...` and
     `uv run {baseDir}/scripts/render.py ...`. **`uv` is not in any agentbox
     image.** The scripts are standard library only (`pyproject.toml`:
-    `dependencies = []`, Python >= 3.11), so `python3 <skill dir>/scripts/collect.py`
-    with the same arguments is equivalent; the images have Python 3.11.
+    `dependencies = []`, Python >= 3.11), so `python3 -B <skill dir>/scripts/collect.py`
+    with the same arguments is equivalent; the images have Python 3.11. `SKILL.md`
+    now gives that invocation (local change 4).
     `{baseDir}` is a placeholder for the skill directory; none of the three
     agents is documented (in the references the profiles vendor) to substitute
     it, so the model has to fill it in from the skill's location.
@@ -310,14 +341,15 @@ it.
     collector falls back to unauthenticated GitHub (60 requests/hour), marking
     repository criteria unassessable.
   - **Network:** the collector queries `api.osv.dev`, `api.deps.dev`,
-    `api.npmjs.org`, `registry.npmjs.org`, `pypi.org`, `proxy.golang.org` and
-    the GitHub API. agentbox's `packages` egress allows `registry.npmjs.org`,
-    `pypi.org` and `*.github.com` only, so advisory (OSV), deps.dev, npm
-    download counts and Go data come back unassessable unless the project's
-    egress allows those hosts. The script refuses (exits non-zero) when it
+    `api.npmjs.org`, `registry.npmjs.org`, `pypi.org`, `proxy.golang.org`,
+    `api.scorecard.dev` and the GitHub API. agentbox's `packages` egress allows
+    `registry.npmjs.org`, `pypi.org` and `*.github.com` only, so advisory (OSV),
+    deps.dev, npm download counts, OpenSSF Scorecard and Go data come back
+    unassessable unless the project's egress allows those hosts. The script refuses (exits non-zero) when it
     measured nothing, which the skill says to relay rather than work around.
-  - `scripts/test_*.py` are upstream's unit tests for the scripts; nothing
-    runs them here.
+  - `scripts/test_*.py` are upstream's unit tests for the scripts (plus the
+    local changes' cases); they need pytest, which agentbox does not have, so
+    nothing here runs them under pytest.
 - **Triggering:** on dependency/supply-chain audit requests. No take-over
   instruction.
 

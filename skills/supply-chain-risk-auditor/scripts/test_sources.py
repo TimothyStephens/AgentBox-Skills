@@ -8,6 +8,7 @@ this one does.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import threading
@@ -25,6 +26,7 @@ from sources import (
     Unavailable,
     _Response,
     _security_policy,
+    depsdev_repo,
     github_repo,
     looks_automated,
     normalize_repo,
@@ -225,6 +227,55 @@ def test_rate_limit_retries_once_then_gives_up(tmp_path: Path, monkeypatch: pyte
     responses.extend([_Response(429, ""), _Response(429, "")])
     with pytest.raises(Unavailable, match="rate limited"):
         http.get_json("https://api.github.com/repos/a/b2")
+
+
+class _RaisingOpener:
+    def __init__(self, exc: Exception):
+        self.exc = exc
+
+    def open(self, *args, **kwargs):
+        raise self.exc
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        http.client.IncompleteRead(b"partial"),
+        http.client.BadStatusLine("garbage"),
+        ValueError("unknown url type"),
+    ],
+)
+def test_transport_errors_beyond_oserror_read_as_unavailable(tmp_path: Path, exc: Exception):
+    """agentbox local change: a truncated body or a garbled status line raised
+    http.client.HTTPException, and a bad URL ValueError; both escaped _open as a
+    traceback instead of an unassessable measurement."""
+    client = Http(tmp_path, offline=False)
+    client.opener = _RaisingOpener(exc)
+    with pytest.raises(Unavailable, match="request failed"):
+        client.get_json("https://example.com/y")
+    assert client.stats["errors"] == 1
+
+
+class _RecordingHttp:
+    def __init__(self):
+        self.urls: list[str] = []
+
+    def get_json(self, url: str, headers: dict | None = None) -> dict:
+        self.urls.append(url)
+        return {"relatedProjects": [{"relationType": "SOURCE_REPO", "projectKey": {"id": "github.com/a/b"}}]}
+
+
+def test_depsdev_names_and_versions_are_percent_encoded():
+    """agentbox local change: only `/` was escaped, so `?`, `#` or `..` in a name or
+    version changed which deps.dev resource was asked for."""
+    client = _RecordingHttp()
+    assert depsdev_repo(client, "npm", "@scope/pkg", "1.0.0") == "github.com/a/b"
+    depsdev_repo(client, "npm", "evil?x=1#frag", "1.0.0/../../x")
+    assert client.urls == [
+        "https://api.deps.dev/v3alpha/systems/npm/packages/%40scope%2Fpkg/versions/1.0.0",
+        "https://api.deps.dev/v3alpha/systems/npm/packages/evil%3Fx%3D1%23frag/versions/"
+        "1.0.0%2F..%2F..%2Fx",
+    ]
 
 
 # ------------------------------------------------------- redirects (load-bearing)

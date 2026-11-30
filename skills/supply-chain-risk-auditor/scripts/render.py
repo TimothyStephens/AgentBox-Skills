@@ -119,16 +119,49 @@ def _safe_text(value: object) -> str:
     heading and a false all-clear into the Method-and-caveats notes.
 
     Collapsing whitespace is the security-critical half — it confines anything hostile
-    to the line it was interpolated into, where the worst available is inline emphasis.
-    Escaping `|` keeps a value inside its table cell, and escaping `[` stops prose from
-    forging a link. Use this for every value that did not originate in this repository.
+    to the line it was interpolated into. Within the line, `&`, `<` and `>` are
+    entity-escaped, so a value cannot open raw HTML (`<img src=...>`, `<details>`) or an
+    `<https://...>` autolink; escaping `|` keeps a value inside its table cell, and
+    escaping `[` stops prose from forging a link. A bare URL or e-mail address would
+    still become a live link under GFM's extended autolinks, so each one is put in a
+    code span instead, where it is inert text a reader can copy. The worst a value can
+    still do is inline emphasis. Use this for every value that did not originate in
+    this repository.
 
     For a value going inside backticks use `_safe_code` instead: Markdown does not
-    process backslash escapes in a code span, so escaping there writes the backslashes
+    process backslash escapes or entities in a code span, so escaping there writes them
     out literally and corrupts the value a reader copies. Inside backticks *in a table
     cell*, use `_safe_code_cell` — pipes still end the cell there.
     """
-    return _collapse(value).replace("|", "\\|").replace("[", "\\[")
+    out = []
+    pos = 0
+    text = _collapse(value)
+    for match in _LINKABLE.finditer(text):
+        out.append(_escape_inline(text[pos : match.start()]))
+        out.append(f"`{match.group(0)}`")
+        pos = match.end()
+    out.append(_escape_inline(text[pos:]))
+    return "".join(out)
+
+
+# What GFM would turn into a link on its own: anything with a URL scheme, a `www.`
+# host, or an e-mail address. Backticks and pipes end a match (they are escaped as text
+# instead), and trailing punctuation stays outside the code span.
+_LINKABLE = re.compile(
+    r"(?:[A-Za-z][A-Za-z0-9+.-]*://|www\.|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.)"
+    r"(?:[^\s`|<>]*[^\s`|<>.,;:!?)\]'\"])?",
+    re.IGNORECASE,
+)
+
+
+def _escape_inline(text: str) -> str:
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("|", "\\|")
+        .replace("[", "\\[")
+    )
 
 
 def _safe_code(value: object) -> str:
