@@ -34,21 +34,36 @@ fi
 echo "Found $TOTAL test files"
 echo ""
 
+if [ "$TOTAL" -eq 0 ]; then
+  echo "❌ No test files match $TEST_PATTERN; nothing was checked."
+  exit 2
+fi
+
+# Pollution that exists before any test runs makes every result meaningless.
+if [ -e "$POLLUTION_CHECK" ]; then
+  echo "❌ $POLLUTION_CHECK already exists before the first test; remove it and run again."
+  exit 2
+fi
+
+# Each test's output goes to a log, so a broken `npm test` is visible.
+LOG=$(mktemp "${TMPDIR:-/tmp}/find-polluter.XXXXXX")
+trap 'rm -f "$LOG"' EXIT
 COUNT=0
+PASSED=0
+FAILED=0
 for TEST_FILE in $TEST_FILES; do
   COUNT=$((COUNT + 1))
-
-  # Skip if pollution already exists
-  if [ -e "$POLLUTION_CHECK" ]; then
-    echo "⚠️  Pollution already exists before test $COUNT/$TOTAL"
-    echo "   Skipping: $TEST_FILE"
-    continue
-  fi
 
   echo "[$COUNT/$TOTAL] Testing: $TEST_FILE"
 
   # Run the test
-  npm test "$TEST_FILE" > /dev/null 2>&1 || true
+  if npm test "$TEST_FILE" > "$LOG" 2>&1; then
+    PASSED=$((PASSED + 1))
+  else
+    FAILED=$((FAILED + 1))
+    echo "   npm test exited non-zero; last lines:"
+    tail -n 5 "$LOG" | sed 's/^/     /'
+  fi
 
   # Check if pollution appeared
   if [ -e "$POLLUTION_CHECK" ]; then
@@ -68,5 +83,13 @@ for TEST_FILE in $TEST_FILES; do
 done
 
 echo ""
+if [ "$PASSED" -eq 0 ]; then
+  echo "❌ No test run succeeded ($FAILED of $TOTAL failed), so this proves nothing: fix \`npm test <file>\` first."
+  exit 2
+fi
+if [ "$FAILED" -gt 0 ]; then
+  echo "⚠️  No polluter found, but $FAILED of $TOTAL test files failed to run cleanly; those results are weak."
+  exit 0
+fi
 echo "✅ No polluter found - all tests clean!"
 exit 0

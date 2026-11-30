@@ -41,8 +41,19 @@ agentbox (cross-references, tools it needs, how it triggers).
 
 **Local changes**
 
-None. Every file is byte-identical to upstream; `LICENSE` is added from the
-repository root, since upstream has none in the skill directory.
+Every file except `find-polluter.sh` is byte-identical to upstream; `LICENSE`
+is added from the repository root, since upstream has none in the skill
+directory. Patched on 2026-11-30:
+
+1. **`find-polluter.sh` no longer reports "all tests clean" when it checked
+   nothing.** Upstream skipped every test when the pollution already existed,
+   and hid a broken `npm test` behind `>/dev/null 2>&1 || true`; both ended in
+   "No polluter found - all tests clean!" and exit 0. Now it exits 2 when no
+   test file matches, when the pollution exists before the first test, or when
+   no `npm test <file>` succeeded; a failing test's last lines are printed, and
+   a run with some failures says its result is weak. Exit 1 (polluter found)
+   and 0 (clean) are unchanged. A stdlib reproduction with a fake `npm`
+   failed the three new cases before and passed after. Worth sending upstream: yes.
 
 **Notes**
 
