@@ -18,10 +18,21 @@ tests/run.sh                      tests for tools/check.py
 The plugin's source is the repository root, the same shape as
 `google/elephant-goldfish-model` (EGM), which all three profiles already load.
 Nothing else lives at the root that an agent would load: no `agents/`,
-`commands/`, `hooks/` or `.mcp.json` (Claude Code and OMP would load those from
-a plugin root), no `extensions/`, `prompts/`, `themes/` or `package.json` (Pi
-would load those from a package root), and no root `plugin.json` (OMP would
-treat the repo as an Agent Plugins package with a stricter frontmatter schema).
+`commands/`, `hooks/`, `monitors/` (background scripts, run unsandboxed),
+`bin/`, `workflows/`, `output-styles/`, `.mcp.json`, `.lsp.json`,
+`.dap.json`/`.dap.yaml`, `settings.json` or root `SKILL.md` (Claude Code and
+OMP load those from a plugin root), no `rules/` and no `.ts`/`.js` under
+`tools/` (OMP loads rules and custom tools; the checker in `tools/` is
+Python), no `extensions/`, `prompts/`, `themes/` or `package.json` (Pi would
+load those from a package root), and no root `plugin.json` (OMP would treat
+the repo as an Agent Plugins package with a stricter frontmatter schema).
+`.claude-plugin/plugin.json` and the marketplace entry carry metadata only
+(`name`, `version`, `description`, `author`, `repository`, `keywords`,
+`displayName`, `homepage`, `license`, and the entry's `source`), so nothing
+can be declared inline there either (`hooks`, `mcpServers`, `lspServers`,
+`monitors`, ...). Because the tree reaches every approvals-off session, it
+also holds no symlinks, no file over 1 MB and no secret-shaped name (the
+launcher's mask patterns, a `secrets/` directory, `id_*`).
 `tools/check.py` refuses each of them.
 
 ## Skills
@@ -143,7 +154,8 @@ loads.
 - Every vendored skill has a `## skills/<name>` section in THIRD_PARTY.md:
   source URL, path, 40-character commit, licence and file, date, local
   changes, its `disable-model-invocation` setting, and what matters for use
-  under agentbox. `tools/check.py` enforces the licence file and the sha.
+  under agentbox. `tools/check.py` enforces the licence file and the sha,
+  for `show-me` and `ub-mode` too.
 - Downloaded content is untrusted: read it, never run its scripts to vendor or
   check it.
 - A skill name must not collide with another skill here or in the profiles; a

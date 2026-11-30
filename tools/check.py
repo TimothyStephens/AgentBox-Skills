@@ -22,20 +22,33 @@ What it enforces, and why:
 * Every skill that is not one of OUR_SKILLS is vendored: it carries the
   upstream licence file and a `## skills/<dir>` section in THIRD_PARTY.md with
   a 40-character commit sha. Our own skills need neither (some have one, which
-  is fine).
+  is fine). REQUIRED is what must exist; show-me and ub-mode are required but
+  vendored (and locally changed), so they get the vendoring checks too.
 * Nothing at the repository root would be auto-loaded as something other than
-  skills: Claude Code and OMP load a plugin root's agents/, commands/, hooks/
-  and .mcp.json; Pi loads a package root's extensions/, prompts/, themes/ and a
-  package.json's `pi` manifest; OMP treats a root plugin.json as an Agent
-  Plugins package with a stricter, closed frontmatter schema.
+  skills. Claude Code and OMP load a plugin root's agents/, commands/, hooks/,
+  monitors/ (background scripts, unsandboxed), bin/, workflows/,
+  output-styles/, .mcp.json, .lsp.json, .dap.json/.yaml, settings.json and a
+  root SKILL.md; OMP also loads rules/ and custom tools from tools/ (so tools/
+  may hold no .ts/.js files: the checker itself is Python); Pi loads a package
+  root's extensions/, prompts/, themes/ and a package.json's `pi` manifest; OMP
+  treats a root plugin.json as an Agent Plugins package with a stricter, closed
+  frontmatter schema. The same parts can be declared inline in
+  .claude-plugin/plugin.json or in the marketplace entry (hooks, mcpServers,
+  lspServers, monitors, ...), so both may carry metadata keys only
+  (MANIFEST_KEYS).
+* Hygiene, because the tree reaches every approvals-off session: no symlinks,
+  no file over 1 MB, and no secret-shaped name (agentbox's mask patterns, a
+  `secrets/` directory, `id_*` key files).
 
 Frontmatter is parsed by the small parser below rather than PyYAML, so the
 check needs no dependencies. It accepts the subset these skills use: top-level
-`key: value`, quoted scalars, and `>` / `|` block scalars.
+`key: value`, quoted scalars, `>` / `|` block scalars, and plain or quoted
+scalars continued on indented lines (joined with spaces, as YAML folds them).
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import sys
@@ -44,11 +57,13 @@ from pathlib import Path
 MARKETPLACE = "agentbox-skills"
 PLUGIN = "agentbox"
 
+# The shared agentbox skills: every one must exist.
+REQUIRED = {"learn-repo", "show-me", "ub-mode", "review-drift", "mags-manifest-design",
+            "full-review", "handoff", "characterization-tests"}
 # Skills written for agentbox (or carried over from the profiles), not vendored
-# from a third party. Every one must exist.
-REQUIRED_OWN = {"learn-repo", "show-me", "ub-mode", "review-drift", "mags-manifest-design",
-                "full-review", "handoff", "characterization-tests"}
-OUR_SKILLS = REQUIRED_OWN
+# from a third party. show-me (humanlayer, MIT) and ub-mode (unclebob, MIT) are
+# vendored with local changes, so they are not ours.
+OUR_SKILLS = REQUIRED - {"show-me", "ub-mode"}
 
 LICENSE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md")
 DESCRIPTION_MAX = 1024
@@ -58,8 +73,26 @@ SHA_RE = re.compile(r"\b[0-9a-f]{40}\b")
 
 # Root entries that one of the three agents would load as something other than
 # skills. See the module docstring.
-FORBIDDEN_ROOT = ("agents", "commands", "hooks", ".mcp.json", "extensions", "prompts",
-                  "themes", "package.json", "plugin.json", ".omp-plugin")
+FORBIDDEN_ROOT = ("agents", "commands", "hooks", "monitors", "bin", "workflows", "output-styles",
+                  "rules", ".mcp.json", ".lsp.json", ".dap.json", ".dap.yaml", ".dap.yml",
+                  "settings.json", "SKILL.md", "extensions", "prompts", "themes", "package.json",
+                  "plugin.json", ".omp-plugin")
+# OMP loads custom tools from a plugin root's tools/: no script it would run may live there.
+TOOL_SCRIPT_SUFFIXES = (".ts", ".js", ".mjs", ".cjs", ".mts", ".cts", ".tsx", ".jsx")
+# The only keys .claude-plugin/plugin.json and a marketplace plugin entry may carry: metadata.
+# Anything else (hooks, mcpServers, lspServers, monitors, commands, agents, ...) declares
+# something that would be loaded or run.
+MANIFEST_KEYS = {"name", "version", "description", "author", "repository", "keywords",
+                 "displayName", "homepage", "license"}
+ENTRY_KEYS = MANIFEST_KEYS | {"source"}
+
+# Hygiene. Secret-shaped names: agentbox/agentbox/mounts.py MASK_FILES, MASK_EXEMPT and
+# MASK_DIRS (keep in step), plus SSH-style key files.
+SECRET_FILES = (".env", ".env.*", "*.env", ".netrc", ".pgpass", "*.pem", "*.key", "*.p12",
+                "*.pfx", "*.jks", "id_*")
+SECRET_EXEMPT = (".env.example", ".env.sample", ".env.template", ".env.dev")
+SECRET_DIRS = ("secrets",)
+FILE_MAX = 1024 * 1024
 
 
 def parse_frontmatter(text: str) -> dict[str, str] | None:
@@ -89,10 +122,16 @@ def parse_frontmatter(text: str) -> dict[str, str] | None:
                 i += 1
             joiner = " " if rest[0] == ">" else "\n"
             out[key] = joiner.join(b for b in block if b).strip()
-        elif len(rest) >= 2 and rest[0] == rest[-1] and rest[0] in "\"'":
-            out[key] = rest[1:-1]
-        else:
-            out[key] = rest
+            continue
+        # A plain or quoted scalar may continue on indented lines; YAML folds them with spaces.
+        parts = [rest]
+        while i < len(body) and (body[i].startswith((" ", "\t")) or not body[i].strip()):
+            parts.append(body[i].strip())
+            i += 1
+        value = " ".join(p for p in parts if p).strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        out[key] = value
     return out
 
 
@@ -134,6 +173,10 @@ def check_catalog(repo: Path, problems: list[str]) -> None:
         if not isinstance(owner, dict) or not owner.get("name"):
             problems.append(f"{mp}: owner.name is required")
         plugins = [p for p in doc.get("plugins") or [] if isinstance(p, dict)]
+        for p in plugins:
+            for k in sorted(set(p) - ENTRY_KEYS):
+                problems.append(f"{mp}: plugin {p.get('name')!r} has key {k!r}; "
+                                f"an entry may carry only {', '.join(sorted(ENTRY_KEYS))}")
         ours = [p for p in plugins if p.get("name") == PLUGIN]
         if not ours:
             problems.append(f"{mp}: no plugin named {PLUGIN!r}")
@@ -146,6 +189,9 @@ def check_catalog(repo: Path, problems: list[str]) -> None:
     if isinstance(doc, dict):
         if doc.get("name") != PLUGIN:
             problems.append(f"{pj}: name is {doc.get('name')!r}, expected {PLUGIN!r}")
+        for k in sorted(set(doc) - MANIFEST_KEYS):
+            problems.append(f"{pj}: key {k!r} would declare more than metadata; "
+                            f"the manifest may carry only {', '.join(sorted(MANIFEST_KEYS))}")
     elif doc is not None:
         problems.append(f"{pj}: not a JSON object")
 
@@ -177,10 +223,42 @@ def check_skill(skill_dir: Path, problems: list[str]) -> None:
         problems.append(f"{md}: description is {len(desc)} characters, more than {DESCRIPTION_MAX}")
 
 
+def secret_name(name: str) -> bool:
+    return name not in SECRET_EXEMPT and any(fnmatch.fnmatchcase(name, p) for p in SECRET_FILES)
+
+
+def check_hygiene(repo: Path, problems: list[str]) -> None:
+    """Symlinks, oversized files and secret-shaped names anywhere outside .git."""
+    stack = [repo]
+    while stack:
+        d = stack.pop()
+        for p in sorted(d.iterdir()):
+            if d == repo and p.name == ".git":
+                continue
+            if p.is_symlink():
+                problems.append(f"{p}: symlink; the tree must hold plain files only")
+            elif p.is_dir():
+                if p.name in SECRET_DIRS:
+                    problems.append(f"{p}: secret-shaped directory name; secrets never belong here")
+                stack.append(p)
+            else:
+                if secret_name(p.name):
+                    problems.append(f"{p}: secret-shaped file name; secrets never belong here")
+                size = p.stat().st_size
+                if size > FILE_MAX:
+                    problems.append(f"{p}: {size} bytes, more than {FILE_MAX} (1 MB)")
+
+
 def check(repo: Path) -> list[str]:
     problems: list[str] = []
+    check_hygiene(repo, problems)
+    tools = repo / "tools"
+    if tools.is_dir() and not tools.is_symlink():
+        for p in sorted(tools.rglob("*")):
+            if p.suffix in TOOL_SCRIPT_SUFFIXES:
+                problems.append(f"{p}: OMP would load it as a custom tool; tools/ holds Python only")
     for entry in FORBIDDEN_ROOT:
-        if (repo / entry).exists():
+        if (repo / entry).exists() or (repo / entry).is_symlink():
             problems.append(f"{repo / entry}: would be loaded by an agent as more than skills; "
                             "keep it out of the repository root")
     check_catalog(repo, problems)
@@ -193,7 +271,7 @@ def check(repo: Path) -> list[str]:
         problems.append(f"{stray}: only skill directories belong in skills/")
     skills = sorted(p for p in skills_root.iterdir() if p.is_dir())
     names = {p.name for p in skills}
-    for missing in sorted(REQUIRED_OWN - names):
+    for missing in sorted(REQUIRED - names):
         problems.append(f"{skills_root / missing}: missing (one of the shared agentbox skills)")
 
     tp_path = repo / "THIRD_PARTY.md"

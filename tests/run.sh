@@ -104,7 +104,48 @@ expect_fail "skill: a new own skill is required too" "$fx" "full-review: missing
 fx="$(fixture)"; printf -- '---\nname: handoff\ndescription: Hand off.\n---\n' >"$fx/skills/handoff/SKILL.md"
 expect_pass "skill: an own skill needs no LICENSE or THIRD_PARTY section (pass)" "$fx"
 
+fx="$(fixture)"; python3 -I - "$fx/skills/learn-repo/SKILL.md" <<'EOF'
+import sys
+p = sys.argv[1]; t = open(p, encoding="utf-8").read()
+head, sep, rest = t[4:].partition("\n---")
+out, skip = [], False
+for l in head.split("\n"):
+    if skip and (l.startswith((" ", "\t")) or not l.strip()):
+        continue
+    skip = False
+    if l.startswith("description:"):
+        out += ["description: Short first line,", "  " + "y" * 1100]; skip = True
+    else:
+        out.append(l)
+open(p, "w", encoding="utf-8").write("---\n" + "\n".join(out) + sep + rest)
+EOF
+expect_fail "skill: a plain description continued on indented lines counts in full" "$fx" "description is 1118 characters"
+
+fx="$(fixture)"; printf -- '---\nname: show-me\ndescription: caf\xe9\n---\n' >"$fx/skills/show-me/SKILL.md"
+expect_fail "skill: SKILL.md not UTF-8" "$fx" "show-me/SKILL.md: not UTF-8"
+
+fx="$(fixture)"; mkdir "$fx/skills/Bad_Name"; printf -- '---\nname: Bad_Name\ndescription: Bad.\n---\n' >"$fx/skills/Bad_Name/SKILL.md"
+expect_fail "skill: directory name not portable" "$fx" "Bad_Name: directory name is not a portable skill name"
+
+fx="$(fixture)"; rm -r "$fx/skills"
+expect_fail "skill: skills/ missing" "$fx" "skills: missing"
+
+fx="$(fixture)"; printf 'x\n' >"$fx/skills/notes.txt"
+expect_fail "skill: stray file in skills/" "$fx" "notes.txt: only skill directories belong in skills/"
+
 # --- vendored skills --------------------------------------------------------
+
+fx="$(fixture)"; rm "$fx/skills/show-me/LICENSE"
+expect_fail "vendored: show-me is vendored, so it needs its LICENSE" "$fx" "show-me: vendored skill has no"
+
+fx="$(fixture)"; python3 -I - "$fx/THIRD_PARTY.md" <<'EOF'
+import sys
+p = sys.argv[1]; t = open(p, encoding="utf-8").read()
+head, sep, rest = t.partition("## skills/ub-mode\n")
+body, nxt, tail = rest.partition("\n## ")
+open(p, "w", encoding="utf-8").write(head + nxt.lstrip("\n") + tail)
+EOF
+expect_fail "vendored: ub-mode is vendored, so it needs a THIRD_PARTY.md section" "$fx" "no '## skills/ub-mode' section"
 
 fx="$(fixture)"; rm "$fx/skills/systematic-debugging/LICENSE"
 expect_fail "vendored: no LICENSE" "$fx" "systematic-debugging: vendored skill has no"
@@ -139,14 +180,82 @@ expect_fail "catalog: plugin.json misnamed" "$fx" "plugin.json: name is 'other'"
 fx="$(fixture)"; printf '{' >"$fx/.claude-plugin/plugin.json"
 expect_fail "catalog: plugin.json not JSON" "$fx" "plugin.json: not valid JSON"
 
+fx="$(fixture)"; rm "$fx/.claude-plugin/marketplace.json"
+expect_fail "catalog: marketplace.json missing" "$fx" "marketplace.json: missing"
+
+fx="$(fixture)"; python3 -I - "$fx/.claude-plugin/marketplace.json" <<'EOF'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); del d["owner"]; json.dump(d, open(p, "w"))
+EOF
+expect_fail "catalog: owner.name missing" "$fx" "owner.name is required"
+
+fx="$(fixture)"; sed -i 's|"source": "./"|"source": "./skills"|' "$fx/.claude-plugin/marketplace.json"
+expect_fail "catalog: plugin source is not ./" "$fx" "source is './skills', expected './'"
+
+fx="$(fixture)"; printf '[]' >"$fx/.claude-plugin/marketplace.json"
+expect_fail "catalog: marketplace.json not an object" "$fx" "marketplace.json: not a JSON object"
+
+fx="$(fixture)"; printf '[]' >"$fx/.claude-plugin/plugin.json"
+expect_fail "catalog: plugin.json not an object" "$fx" "plugin.json: not a JSON object"
+
+for key in hooks mcpServers lspServers monitors commands agents outputStyles strict; do
+	fx="$(fixture)"; python3 -I - "$fx/.claude-plugin/plugin.json" "$key" <<'EOF'
+import json, sys
+p, k = sys.argv[1], sys.argv[2]; d = json.load(open(p)); d[k] = {}; json.dump(d, open(p, "w"))
+EOF
+	expect_fail "catalog: plugin.json declares $key" "$fx" "plugin.json: key '$key' would declare more than metadata"
+	fx="$(fixture)"; python3 -I - "$fx/.claude-plugin/marketplace.json" "$key" <<'EOF'
+import json, sys
+p, k = sys.argv[1], sys.argv[2]; d = json.load(open(p)); d["plugins"][0][k] = {}; json.dump(d, open(p, "w"))
+EOF
+	expect_fail "catalog: marketplace entry declares $key" "$fx" "plugin 'agentbox' has key '$key'"
+done
+
+fx="$(fixture)"; python3 -I - "$fx/.claude-plugin/plugin.json" <<'EOF'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["homepage"] = "https://example.org"; d["license"] = "MIT"; json.dump(d, open(p, "w"))
+EOF
+expect_pass "catalog: plugin.json with homepage and license is metadata (pass)" "$fx"
+
 # --- repository root --------------------------------------------------------
 
-for entry in agents prompts extensions; do
+for entry in agents commands hooks monitors bin workflows output-styles rules prompts extensions themes .omp-plugin; do
 	fx="$(fixture)"; mkdir "$fx/$entry"
 	expect_fail "root: $entry/ would be auto-loaded" "$fx" "$entry: would be loaded by an agent"
 done
-fx="$(fixture)"; printf '{}' >"$fx/package.json"
-expect_fail "root: package.json would be read by Pi" "$fx" "package.json: would be loaded by an agent"
+for entry in package.json plugin.json settings.json .mcp.json .lsp.json .dap.json .dap.yaml .dap.yml SKILL.md; do
+	fx="$(fixture)"; printf '{}' >"$fx/$entry"
+	expect_fail "root: $entry would be auto-loaded" "$fx" "$entry: would be loaded by an agent"
+done
+for f in tool.ts tool.js sub/tool.mjs; do
+	fx="$(fixture)"; mkdir -p "$(dirname "$fx/tools/$f")"; printf 'export {}\n' >"$fx/tools/$f"
+	expect_fail "root: tools/$f would be loaded by OMP as a custom tool" "$fx" "$f: OMP would load it as a custom tool"
+done
+
+# --- hygiene ----------------------------------------------------------------
+
+fx="$(fixture)"; ln -s SKILL.md "$fx/skills/handoff/link.md"
+expect_fail "hygiene: a symlink inside a skill" "$fx" "handoff/link.md: symlink"
+
+fx="$(fixture)"; ln -s /etc/hostname "$fx/outside"
+expect_fail "hygiene: a symlink out of the tree" "$fx" "outside: symlink"
+
+fx="$(fixture)"; head -c 1048577 /dev/zero >"$fx/skills/handoff/big.bin"
+expect_fail "hygiene: a file over 1 MB" "$fx" "big.bin: 1048577 bytes, more than 1048576"
+
+fx="$(fixture)"; head -c 1048576 /dev/zero >"$fx/skills/handoff/big.bin"
+expect_pass "hygiene: a file of exactly 1 MB (pass)" "$fx"
+
+for name in .env .env.production prod.env .netrc .pgpass server.pem server.key cert.p12 cert.pfx store.jks id_rsa id_ed25519.pub; do
+	fx="$(fixture)"; : >"$fx/skills/handoff/$name"
+	expect_fail "hygiene: secret-shaped name $name" "$fx" "handoff/$name: secret-shaped file name"
+done
+
+fx="$(fixture)"; mkdir "$fx/skills/handoff/secrets"
+expect_fail "hygiene: a secrets/ directory" "$fx" "handoff/secrets: secret-shaped directory name"
+
+fx="$(fixture)"; : >"$fx/skills/handoff/.env.example"; : >"$fx/skills/handoff/.env.dev"
+expect_pass "hygiene: .env.example and .env.dev are not secrets (pass)" "$fx"
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]
