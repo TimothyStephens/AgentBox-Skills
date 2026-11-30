@@ -14,22 +14,79 @@ Usage:
       -- python test.py
 """
 
+import os
+import signal
 import subprocess
 import socket
+import tempfile
 import time
 import sys
 import argparse
 
-def is_server_ready(port, timeout=30):
-    """Wait for server to be ready by polling the port."""
+
+def port_open(port):
+    try:
+        with socket.create_connection(('localhost', port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def is_server_ready(port, timeout=30, process=None):
+    """Wait for server to be ready by polling the port.
+
+    Returns False as soon as `process` exits: a listener that appears after
+    that is not the server we started.
+    """
     start_time = time.time()
     while time.time() - start_time < timeout:
-        try:
-            with socket.create_connection(('localhost', port), timeout=1):
-                return True
-        except (socket.error, ConnectionRefusedError):
-            time.sleep(0.5)
+        if process is not None and process.poll() is not None:
+            return False
+        if port_open(port):
+            return True
+        time.sleep(0.5)
     return False
+
+
+def log_tail(path, lines=20):
+    try:
+        with open(path, errors='replace') as f:
+            return ''.join(f.readlines()[-lines:])
+    except OSError:
+        return ''
+
+
+def group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def stop(process, grace=5):
+    """Stop the server's whole process group: with shell=True the shell's
+    children (the real server behind `cd x && npm run dev`) would otherwise
+    outlive it. SIGTERM first, SIGKILL whatever is left after `grace` seconds."""
+    pgid = process.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    deadline = time.time() + grace
+    while time.time() < deadline:
+        process.poll()
+        if not group_alive(pgid):
+            break
+        time.sleep(0.1)
+    else:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait()
 
 
 def main():
@@ -58,6 +115,12 @@ def main():
     for cmd, port in zip(args.servers, args.ports):
         servers.append({'cmd': cmd, 'port': port})
 
+    for server in servers:
+        if port_open(server['port']):
+            print(f"Error: port {server['port']} is already in use; "
+                  "readiness would be measured against another process")
+            sys.exit(1)
+
     server_processes = []
 
     try:
@@ -65,19 +128,32 @@ def main():
         for i, server in enumerate(servers):
             print(f"Starting server {i+1}/{len(servers)}: {server['cmd']}")
 
-            # Use shell=True to support commands with cd and &&
-            process = subprocess.Popen(
-                server['cmd'],
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE
-            )
+            # Output goes to a log file: a pipe nobody reads fills up and blocks
+            # the server, and its crash text would be lost.
+            fd, log_path = tempfile.mkstemp(prefix=f'with_server-{server["port"]}-', suffix='.log')
+            print(f"Server output: {log_path}")
+            # Use shell=True to support commands with cd and &&; a new session
+            # makes the shell and everything it starts one process group.
+            with os.fdopen(fd, 'wb') as log:
+                process = subprocess.Popen(
+                    server['cmd'],
+                    shell=True,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
             server_processes.append(process)
 
             # Wait for this server to be ready
             print(f"Waiting for server on port {server['port']}...")
-            if not is_server_ready(server['port'], timeout=args.timeout):
-                raise RuntimeError(f"Server failed to start on port {server['port']} within {args.timeout}s")
+            if not is_server_ready(server['port'], timeout=args.timeout, process=process):
+                if process.poll() is not None:
+                    why = f"Server exited with status {process.returncode} before port {server['port']} was ready"
+                else:
+                    why = f"Server failed to start on port {server['port']} within {args.timeout}s"
+                print(f"{why}. Last lines of {log_path}:\n{log_tail(log_path)}", file=sys.stderr)
+                raise RuntimeError(why)
 
             print(f"Server ready on port {server['port']}")
 
@@ -92,12 +168,7 @@ def main():
         # Clean up all servers
         print(f"\nStopping {len(server_processes)} server(s)...")
         for i, process in enumerate(server_processes):
-            try:
-                process.terminate()
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            stop(process)
             print(f"Server {i+1} stopped")
         print("All servers stopped")
 

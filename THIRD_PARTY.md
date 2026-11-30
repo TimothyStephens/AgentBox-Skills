@@ -12,11 +12,11 @@ agentbox (cross-references, tools it needs, how it triggers).
 
 ## Vendoring policy
 
-- A vendored skill is a verbatim copy of the upstream skill **directory** at a
-  pinned commit: `SKILL.md` and every file beside it. No file is edited,
-  renamed or dropped. Anything we would change is recorded here instead, and a
-  change we cannot live without means the skill moves to "Local changes" with
-  every edit listed (as `show-me` and `ub-mode` below).
+- A vendored skill is a copy of the upstream skill **directory** at a pinned
+  commit: `SKILL.md` and every file beside it. No file is renamed or dropped.
+  An upstream bug that bites under agentbox is patched in place (decided
+  2026-11-30), and every such edit is listed under that skill's "Local
+  changes": what, why, and whether it is worth sending upstream.
 - The upstream licence file travels with the directory. Where upstream keeps it
   in the skill directory (`LICENSE.txt` in anthropics/skills) that file is the
   copy; otherwise the repository-root `LICENSE` at the same commit is copied in
@@ -141,7 +141,31 @@ None. `SKILL.md` and `writing-good-tests.md` are byte-identical to upstream;
 
 **Local changes**
 
-None. Every file, `LICENSE.txt` included, is byte-identical to upstream.
+`LICENSE.txt` and `SKILL.md` are byte-identical to upstream. Patched on 2026-11-30:
+
+1. **`scripts/with_server.py`: the server's whole process group is stopped.**
+   Upstream starts each server with `shell=True` and terminates only the shell;
+   with dash as `/bin/sh` (the agentbox images), `cd x && npm run dev` leaves the
+   real server running after cleanup, holding the port. Now each server starts
+   with `start_new_session=True` and cleanup sends SIGTERM to the group, then
+   SIGKILL to what is left after 5 s. Worth sending upstream: yes.
+2. **`scripts/with_server.py`: readiness is the started server's.** Upstream
+   accepted any listener on the port and kept waiting after the server had
+   exited. Now a port already in use before start is refused, and an exited
+   server fails the wait at once with its exit status. Worth sending upstream: yes.
+3. **`scripts/with_server.py`: server output goes to a log file.** Upstream
+   piped stdout/stderr and never read them, so a chatty server blocked once the
+   pipe filled (about 64 KiB) and crash text was lost. Now each server logs to
+   `with_server-<port>-*.log` in the temp directory (path printed at start), and
+   the last 20 lines are printed when it fails to come up. Worth sending upstream: yes.
+4. **`examples/console_logging.py`, `examples/static_html_automation.py`:
+   outputs go to `$OUTPUT_DIR` or a fresh `tempfile.mkdtemp()` directory**
+   instead of `/mnt/user-data/outputs`, which exists only in Anthropic's hosted
+   environment. Worth sending upstream: yes (the path is environment-specific).
+
+A stdlib reproduction (compound server command orphaned, exited server, port
+already taken, more than 64 KiB of output) failed all four before and passed
+after; it is not part of this repository's tests, which never run skill code.
 
 **Notes**
 
@@ -152,7 +176,7 @@ None. Every file, `LICENSE.txt` included, is byte-identical to upstream.
   is neither needed nor possible in a session (and the CDN is outside `packages` egress anyway). Without
   it the skill cannot run. `python` exists in every agent image (in agentbox-base since 19 Nov), so its
   `python ...` commands work. `scripts/with_server.py` starts the
-  server commands it is given with a shell.
+  server commands it is given with a shell, each in its own process group.
 - **Triggering:** on requests to test a local web UI. No take-over instruction.
 
 ## skills/differential-review

@@ -1,10 +1,17 @@
 from playwright.sync_api import sync_playwright
+import os
+import tempfile
 
 # Example: Capturing console logs during browser automation
 
 url = 'http://localhost:5173'  # Replace with your URL
 
 console_logs = []
+
+# Outputs go to a fresh temporary directory (or set OUTPUT_DIR, e.g. a gitignored dir in the project)
+output_dir = os.environ.get('OUTPUT_DIR') or tempfile.mkdtemp(prefix='webapp-testing-')
+os.makedirs(output_dir, exist_ok=True)
+log_path = os.path.join(output_dir, 'console.log')
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
@@ -28,8 +35,8 @@ with sync_playwright() as p:
     browser.close()
 
 # Save console logs to file
-with open('/mnt/user-data/outputs/console.log', 'w') as f:
+with open(log_path, 'w') as f:
     f.write('\n'.join(console_logs))
 
 print(f"\nCaptured {len(console_logs)} console messages")
-print(f"Logs saved to: /mnt/user-data/outputs/console.log")
+print(f"Logs saved to: {log_path}")

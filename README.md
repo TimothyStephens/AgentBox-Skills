@@ -147,10 +147,10 @@ loads.
 
 ## Vendoring policy
 
-- A vendored skill is a verbatim copy of the upstream skill directory at a
-  pinned commit, with upstream's licence file in the directory. No vendored
-  file is edited; a skill we need to change is either written as our own or
-  listed in THIRD_PARTY.md with every edit (as `show-me` and `ub-mode`).
+- A vendored skill is a copy of the upstream skill directory at a pinned
+  commit, with upstream's licence file in the directory. An upstream bug that
+  bites under agentbox is patched in place, and every edit is listed under the
+  skill's local changes in THIRD_PARTY.md (what, why, worth sending upstream).
 - Every vendored skill has a `## skills/<name>` section in THIRD_PARTY.md:
   source URL, path, 40-character commit, licence and file, date, local
   changes, its `disable-model-invocation` setting, and what matters for use
