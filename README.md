@@ -41,6 +41,9 @@ launcher's mask patterns, a `secrets/` directory, `id_*`).
 | --- | --- | --- |
 | `learn-repo` | agentbox | no (`disable-model-invocation: true`) |
 | `review-drift` | agentbox | no |
+| `full-review` | agentbox | no |
+| `handoff` | agentbox | no |
+| `characterization-tests` | agentbox | no |
 | `show-me` | humanlayer/skills, locally changed | no |
 | `ub-mode` | unclebob/ub-mode, locally changed | no |
 | `mags-manifest-design` | TimothyStephens/MAGS-CodeDev | yes |
@@ -52,8 +55,8 @@ launcher's mask patterns, a `secrets/` directory, `id_*`).
 | `insecure-defaults` | trailofbits/skills (CC-BY-SA-4.0), last skill version, locally changed | yes |
 | `supply-chain-risk-auditor` | trailofbits/skills (CC-BY-SA-4.0), locally changed | yes |
 
-`full-review`, `handoff` and `characterization-tests` are agentbox's own,
-written for this repo. Commits, licences and what each
+`full-review`, `handoff` and `characterization-tests` were written for this
+repo; the other agentbox skills came from the profiles. Commits, licences and what each
 vendored skill needs (tools, network, cross-references that do not resolve
 here) are in [THIRD_PARTY.md](THIRD_PARTY.md) — read it before relying on
 `webapp-testing` (needs Playwright: `image_playwright = true` in agentbox) or `supply-chain-risk-auditor` (needs `uv`

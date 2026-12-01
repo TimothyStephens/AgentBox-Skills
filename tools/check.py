@@ -18,7 +18,7 @@ What it enforces, and why:
 * `.claude-plugin/marketplace.json` names the marketplace `agentbox-skills` and
   lists the plugin `agentbox` with source `./`; `.claude-plugin/plugin.json`
   names the plugin `agentbox`. agentbox's installer refuses a catalog that does
-  not name itself as plugins.toml declares (installer._CLAUDE_CHECK).
+  not name itself as plugins.toml declares (agentbox installer.catalog_check).
 * Every skill that is not one of OUR_SKILLS is vendored: it carries the
   upstream licence file and a `## skills/<dir>` section in THIRD_PARTY.md with
   a 40-character commit sha. Our own skills need neither (some have one, which
@@ -60,9 +60,7 @@ PLUGIN = "agentbox"
 # The shared agentbox skills: every one must exist.
 REQUIRED = {"learn-repo", "show-me", "ub-mode", "review-drift", "mags-manifest-design",
             "full-review", "handoff", "characterization-tests"}
-# Skills written for agentbox (or carried over from the profiles), not vendored
-# from a third party. show-me (humanlayer, MIT) and ub-mode (unclebob, MIT) are
-# vendored with local changes, so they are not ours.
+# Not vendored, so exempt from the licence and THIRD_PARTY.md checks; show-me and ub-mode are vendored.
 OUR_SKILLS = REQUIRED - {"show-me", "ub-mode"}
 
 LICENSE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md")
@@ -71,23 +69,19 @@ NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 NAME_MAX = 64
 SHA_RE = re.compile(r"\b[0-9a-f]{40}\b")
 
-# Root entries that one of the three agents would load as something other than
-# skills. See the module docstring.
+# Root entries an agent would load as more than skills (see the module docstring).
 FORBIDDEN_ROOT = ("agents", "commands", "hooks", "monitors", "bin", "workflows", "output-styles",
                   "rules", ".mcp.json", ".lsp.json", ".dap.json", ".dap.yaml", ".dap.yml",
                   "settings.json", "SKILL.md", "extensions", "prompts", "themes", "package.json",
                   "plugin.json", ".omp-plugin")
 # OMP loads custom tools from a plugin root's tools/: no script it would run may live there.
 TOOL_SCRIPT_SUFFIXES = (".ts", ".js", ".mjs", ".cjs", ".mts", ".cts", ".tsx", ".jsx")
-# The only keys .claude-plugin/plugin.json and a marketplace plugin entry may carry: metadata.
-# Anything else (hooks, mcpServers, lspServers, monitors, commands, agents, ...) declares
-# something that would be loaded or run.
+# Metadata only: any other key (hooks, mcpServers, monitors, ...) declares something loaded or run.
 MANIFEST_KEYS = {"name", "version", "description", "author", "repository", "keywords",
                  "displayName", "homepage", "license"}
 ENTRY_KEYS = MANIFEST_KEYS | {"source"}
 
-# Hygiene. Secret-shaped names: agentbox/agentbox/mounts.py MASK_FILES, MASK_EXEMPT and
-# MASK_DIRS (keep in step), plus SSH-style key files.
+# Keep in step with agentbox/agentbox/mounts.py MASK_FILES, MASK_EXEMPT and MASK_DIRS; id_* is added.
 SECRET_FILES = (".env", ".env.*", "*.env", ".netrc", ".pgpass", "*.pem", "*.key", "*.p12",
                 "*.pfx", "*.jks", "id_*")
 SECRET_EXEMPT = (".env.example", ".env.sample", ".env.template", ".env.dev")
@@ -154,6 +148,7 @@ def third_party_sections(path: Path) -> dict[str, str]:
 
 
 def load_json(path: Path, problems: list[str]):
+    """Parsed JSON at `path`, or None after appending a 'missing' or 'not valid JSON' problem."""
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -164,6 +159,7 @@ def load_json(path: Path, problems: list[str]):
 
 
 def check_catalog(repo: Path, problems: list[str]) -> None:
+    """Append problems with .claude-plugin/marketplace.json and plugin.json (names, source, keys)."""
     mp = repo / ".claude-plugin" / "marketplace.json"
     doc = load_json(mp, problems)
     if isinstance(doc, dict):
@@ -197,6 +193,7 @@ def check_catalog(repo: Path, problems: list[str]) -> None:
 
 
 def check_skill(skill_dir: Path, problems: list[str]) -> None:
+    """Append problems with one skill's SKILL.md: missing, not UTF-8, frontmatter name or description."""
     md = skill_dir / "SKILL.md"
     if not md.is_file():
         problems.append(f"{skill_dir}: no SKILL.md")
@@ -224,6 +221,7 @@ def check_skill(skill_dir: Path, problems: list[str]) -> None:
 
 
 def secret_name(name: str) -> bool:
+    """True if a file name matches SECRET_FILES and is not in SECRET_EXEMPT."""
     return name not in SECRET_EXEMPT and any(fnmatch.fnmatchcase(name, p) for p in SECRET_FILES)
 
 
@@ -250,6 +248,7 @@ def check_hygiene(repo: Path, problems: list[str]) -> None:
 
 
 def check(repo: Path) -> list[str]:
+    """Every problem in the repository at `repo`, as `path: problem` strings; empty when it passes."""
     problems: list[str] = []
     check_hygiene(repo, problems)
     tools = repo / "tools"
@@ -293,6 +292,7 @@ def check(repo: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    """Check argv[1] (default: this repository), print each problem, return 1 if any else 0."""
     repo = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent.parent
     problems = check(repo)
     for p in problems:
