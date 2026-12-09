@@ -14,8 +14,8 @@ disable-model-invocation: true
 
 # full-review
 
-This skill comes from the `agentbox` plugin, which a `lockdown` session (or one started with
-`--no-profile` or `profile = "off"`) does not load. When you suggest running it again, or set up
+This skill comes from the `agentbox` plugin, which a session with approvals on (`lockdown` or
+any other such preset) does not load, nor one started with `--no-profile` or `profile = "off"`. When you suggest running it again, or set up
 the fresh review session for it, say that the session must not be one of those, or the skill will not be there.
 
 You are reviewing code you did not write, from a session that does not know how its author thought

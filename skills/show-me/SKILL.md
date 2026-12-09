@@ -115,7 +115,7 @@ function expandSkill(command: string): string {
 }
 ```
 
-- For a visual UI, layout, state comparison, or concept too dense for Mermaid, write one focused HTML file — a diagram, an infographic, or a short slide deck, whichever fits the point. Match the product's colors, type, spacing, and components; use real labels and data; support desktop and mobile. Save it as `.dev/show-me/show-me-{description}.html` (create the folder) and give the user that path, but first run `git check-ignore -q .dev`: if it fails, `.dev/` is not gitignored here, so do not write there; ask the user where the file should go (or offer to add `.dev/` to `.gitignore`). Don't try to open it: this session runs in a sandbox with no display or browser opener, and the user opens the file on their own machine.
+- For a visual UI, layout, state comparison, or concept too dense for Mermaid, write one focused HTML file — a diagram, an infographic, or a short slide deck, whichever fits the point. Match the product's colors, type, spacing, and components; use real labels and data; support desktop and mobile. Save it as `.dev/show-me/show-me-{description}.html` (create the folder) and give the user that path, but first run `git check-ignore -q .dev/` (with the slash: without it the check fails while `.dev` does not exist yet, even when `.gitignore` ignores it): if it fails, `.dev/` is not gitignored here, so do not write there; ask the user where the file should go (or offer to add `.dev/` to `.gitignore`). Don't try to open it: this session runs in a sandbox with no display or browser opener, and the user opens the file on their own machine.
 
 ### guidance
 
