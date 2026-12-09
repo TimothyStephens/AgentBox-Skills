@@ -5,9 +5,10 @@
 #   bash tests/run.sh
 #
 # First the repository itself must pass. Then each case copies the repository
-# (without .git) to a temp directory, applies one mutation, and asserts that the
-# check fails with a specific message -- or, for the cases marked "pass", that
-# it still passes. Nothing here executes anything from skills/.
+# (its tracked and unignored files, without .git) to a temp directory, applies
+# one mutation, and asserts that the check fails with a specific message -- or,
+# for the cases marked "pass", that it still passes. Last, tests/test_scripts.py
+# runs the patched skill scripts in temp directories (see its docstring).
 #
 # Exits 0 only if every case passes.
 #
@@ -30,7 +31,10 @@ fixture() {
 	# Called as fx="$(fixture)", i.e. in a subshell, so a counter would not survive: mktemp names it.
 	local fx
 	fx="$(mktemp -d "$WORK/fx.XXXXXX")"
-	(cd "$REPO_DIR" && tar --exclude=.git -cf - .) | (cd "$fx" && tar -xf -)
+	# Ignored files (.dev/, __pycache__/) never reach a session, so they stay out of the fixture too.
+	(cd "$REPO_DIR" && git ls-files -z --cached --others --exclude-standard \
+		| python3 -I -c 'import os, sys; sys.stdout.write("".join(p + "\0" for p in sys.stdin.read().split("\0") if p and os.path.lexists(p)))' \
+		| tar --null -T - -cf -) | (cd "$fx" && tar -xf -)
 	printf '%s' "$fx"
 }
 
@@ -246,7 +250,7 @@ expect_fail "hygiene: a file over 1 MB" "$fx" "big.bin: 1048577 bytes, more than
 fx="$(fixture)"; head -c 1048576 /dev/zero >"$fx/skills/handoff/big.bin"
 expect_pass "hygiene: a file of exactly 1 MB (pass)" "$fx"
 
-for name in .env .env.production prod.env .netrc .pgpass server.pem server.key cert.p12 cert.pfx store.jks id_rsa id_ed25519.pub; do
+for name in .env .env.production prod.env .netrc .pgpass server.pem server.key cert.p12 cert.pfx store.jks id_rsa id_dsa id_ecdsa id_ed25519.pub id_ed25519_sk; do
 	fx="$(fixture)"; : >"$fx/skills/handoff/$name"
 	expect_fail "hygiene: secret-shaped name $name" "$fx" "handoff/$name: secret-shaped file name"
 done
@@ -256,6 +260,24 @@ expect_fail "hygiene: a secrets/ directory" "$fx" "handoff/secrets: secret-shape
 
 fx="$(fixture)"; : >"$fx/skills/handoff/.env.example"; : >"$fx/skills/handoff/.env.dev"
 expect_pass "hygiene: .env.example and .env.dev are not secrets (pass)" "$fx"
+
+fx="$(fixture)"; : >"$fx/skills/handoff/id_generation.md"; : >"$fx/skills/handoff/id_map.json"
+expect_pass "hygiene: a file merely starting with id_ is not a key (pass)" "$fx"
+
+# A git repository: what git ignores never reaches a session, so it is not checked.
+fx="$(fixture)"; git -C "$fx" init -q; mkdir -p "$fx/.dev/venv/bin"; ln -s /usr/bin/python3 "$fx/.dev/venv/bin/python"
+head -c 1048577 /dev/zero >"$fx/.dev/big.bin"; : >"$fx/.dev/.env"
+expect_pass "hygiene: symlinks, big files and secret names under an ignored .dev/ (pass)" "$fx"
+
+fx="$(fixture)"; git -C "$fx" init -q; mkdir "$fx/scratch"; head -c 1048577 /dev/zero >"$fx/scratch/big.bin"
+expect_fail "hygiene: an untracked, unignored file is still checked" "$fx" "scratch/big.bin: 1048577 bytes"
+
+fx="$(fixture)"; mkdir -p "$fx/.dev"; head -c 1048577 /dev/zero >"$fx/.dev/big.bin"
+expect_fail "hygiene: without git, ignored paths are checked too" "$fx" ".dev/big.bin: 1048577 bytes"
+
+# --- skill scripts ----------------------------------------------------------
+
+if out="$(python3 -I "$TESTS_DIR/test_scripts.py" 2>&1)"; then pass "scripts: tests/test_scripts.py"; else fail "scripts: tests/test_scripts.py" "$out"; fi
 
 printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
 [ "$FAILED" -eq 0 ]

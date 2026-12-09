@@ -246,9 +246,9 @@ class _RaisingOpener:
     ],
 )
 def test_transport_errors_beyond_oserror_read_as_unavailable(tmp_path: Path, exc: Exception):
-    """agentbox local change: a truncated body or a garbled status line raised
-    http.client.HTTPException, and a bad URL ValueError; both escaped _open as a
-    traceback instead of an unassessable measurement."""
+    """agentbox local change: a truncated body, a garbled status line
+    (http.client.HTTPException) or a bad URL (ValueError) reads as Unavailable, an
+    unassessable measurement, never a traceback."""
     client = Http(tmp_path, offline=False)
     client.opener = _RaisingOpener(exc)
     with pytest.raises(Unavailable, match="request failed"):
@@ -266,8 +266,8 @@ class _RecordingHttp:
 
 
 def test_depsdev_names_and_versions_are_percent_encoded():
-    """agentbox local change: only `/` was escaped, so `?`, `#` or `..` in a name or
-    version changed which deps.dev resource was asked for."""
+    """agentbox local change: name and version are percent-encoded whole, so `?`, `#`
+    or `..` in either cannot change which deps.dev resource is asked for."""
     client = _RecordingHttp()
     assert depsdev_repo(client, "npm", "@scope/pkg", "1.0.0") == "github.com/a/b"
     depsdev_repo(client, "npm", "evil?x=1#frag", "1.0.0/../../x")

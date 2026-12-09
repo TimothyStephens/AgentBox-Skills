@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Offline consistency check for the agentbox shared skills repository.
 
-Reads nothing but this repository: no network, no `ab`, no agent. Every problem
+Reads nothing but this repository: no network, no `ab`, no agent (it runs `git
+ls-files` to learn what git ignores, when REPO_DIR is a git work tree). Every problem
 is printed as `path: problem` on stdout, one per line. Exit status is 1 if there
 is at least one problem, 0 otherwise.
 
@@ -38,7 +39,9 @@ What it enforces, and why:
   (MANIFEST_KEYS).
 * Hygiene, because the tree reaches every approvals-off session: no symlinks,
   no file over 1 MB, and no secret-shaped name (agentbox's mask patterns, a
-  `secrets/` directory, `id_*` key files).
+  `secrets/` directory, SSH key files such as `id_rsa`). Paths git ignores
+  (`.dev/`, `__pycache__/`) are skipped, since they are never committed; without
+  git, or outside a work tree, everything is checked.
 
 Frontmatter is parsed by the small parser below rather than PyYAML, so the
 check needs no dependencies. It accepts the subset these skills use: top-level
@@ -51,6 +54,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -81,9 +85,9 @@ MANIFEST_KEYS = {"name", "version", "description", "author", "repository", "keyw
                  "displayName", "homepage", "license"}
 ENTRY_KEYS = MANIFEST_KEYS | {"source"}
 
-# Keep in step with agentbox/agentbox/mounts.py MASK_FILES, MASK_EXEMPT and MASK_DIRS; id_* is added.
+# Keep in step with agentbox/agentbox/mounts.py MASK_FILES, MASK_EXEMPT and MASK_DIRS; SSH key names are added.
 SECRET_FILES = (".env", ".env.*", "*.env", ".netrc", ".pgpass", "*.pem", "*.key", "*.p12",
-                "*.pfx", "*.jks", "id_*")
+                "*.pfx", "*.jks", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*")
 SECRET_EXEMPT = (".env.example", ".env.sample", ".env.template", ".env.dev")
 SECRET_DIRS = ("secrets",)
 FILE_MAX = 1024 * 1024
@@ -225,13 +229,29 @@ def secret_name(name: str) -> bool:
     return name not in SECRET_EXEMPT and any(fnmatch.fnmatchcase(name, p) for p in SECRET_FILES)
 
 
+def git_ignored(repo: Path) -> set[Path]:
+    """Paths under `repo` that git ignores (a directory stands for all it holds).
+
+    Empty when `repo` is not a git work tree or git cannot run, so the caller then checks everything.
+    See docs/decisions.md, "check.py skips git-ignored paths; SSH key names only".
+    """
+    try:
+        out = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--others", "--ignored",
+                              "--exclude-standard", "--directory"],
+                             capture_output=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {repo / p.decode("utf-8", "surrogateescape").rstrip("/") for p in out.split(b"\0") if p}
+
+
 def check_hygiene(repo: Path, problems: list[str]) -> None:
-    """Symlinks, oversized files and secret-shaped names anywhere outside .git."""
+    """Symlinks, oversized files and secret-shaped names anywhere outside .git and git-ignored paths."""
+    ignored = git_ignored(repo)
     stack = [repo]
     while stack:
         d = stack.pop()
         for p in sorted(d.iterdir()):
-            if d == repo and p.name == ".git":
+            if (d == repo and p.name == ".git") or p in ignored:
                 continue
             if p.is_symlink():
                 problems.append(f"{p}: symlink; the tree must hold plain files only")

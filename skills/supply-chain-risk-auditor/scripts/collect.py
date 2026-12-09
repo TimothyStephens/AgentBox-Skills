@@ -268,7 +268,9 @@ def _npm_dependency(
     else:
         note = None
     # The lockfile keys the declared name; a registry-shaped spec whose locked tarball
-    # comes from anywhere but the public registry is a private-registry package.
+    # comes from anywhere but the public registry is treated as a private-registry
+    # package, mirrors included: a URL cannot tell a mirror from a private registry.
+    # See docs/decisions.md, "Mirrors count as private registries in the auditor".
     locked_url = (resolved or {}).get(declared, "")
     if kind == "registry" and locked_url and not locked_url.startswith(NPM_REGISTRY):
         kind, spec = "non-registry", locked_url
@@ -464,11 +466,13 @@ def _uv_source_phrase(source: dict) -> str | None:
 
 
 def _uv_non_registry_sources(project: Path) -> dict[str, str]:
-    """Canonical name -> source kind for uv.lock entries that do not resolve from PyPI.
+    """Canonical name -> where it resolves from, for uv.lock entries not from pypi.org.
 
-    A direct dependency in this map must not be looked up on PyPI by name: the lock
-    says the project installs it from git, a directory, or a local path, so a
-    same-named public package's advisories and metadata do not apply to it.
+    Each value is a phrase from `_uv_source_phrase` ("a git source", "the registry
+    https://..."). A direct dependency in this map must not be looked up on PyPI by
+    name: the lock says the project installs it from git, a directory, a local path, or
+    another index (a private registry or a mirror), so a same-named public package's
+    advisories and metadata do not apply to it.
     """
     lock = project / "uv.lock"
     if not lock.exists():

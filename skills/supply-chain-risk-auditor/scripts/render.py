@@ -124,8 +124,10 @@ def _safe_text(value: object) -> str:
     `<https://...>` autolink; escaping `|` keeps a value inside its table cell, and
     escaping `[` stops prose from forging a link. A bare URL or e-mail address would
     still become a live link under GFM's extended autolinks, so each one is put in a
-    code span instead, where it is inert text a reader can copy. The worst a value can
-    still do is inline emphasis. Use this for every value that did not originate in
+    code span instead, where it is inert text a reader can copy. Backslashes and
+    backticks in the value are escaped too, so a value cannot cancel an escape or pair
+    with the backtick of one of those code spans. The worst a value can still do is
+    inline emphasis. Use this for every value that did not originate in
     this repository.
 
     For a value going inside backticks use `_safe_code` instead: Markdown does not
@@ -146,9 +148,12 @@ def _safe_text(value: object) -> str:
 
 # What GFM would turn into a link on its own: anything with a URL scheme, a `www.`
 # host, or an e-mail address. Backticks and pipes end a match (they are escaped as text
-# instead), and trailing punctuation stays outside the code span.
+# instead), and trailing punctuation stays outside the code span. A scheme or e-mail
+# local part starts only where its character run starts, so a long run is scanned once,
+# not once per position.
 _LINKABLE = re.compile(
-    r"(?:[A-Za-z][A-Za-z0-9+.-]*://|www\.|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.)"
+    r"(?:(?<![A-Za-z0-9+.-])[A-Za-z0-9+.-]+://|www\."
+    r"|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9_-]+\.)"
     r"(?:[^\s`|<>]*[^\s`|<>.,;:!?)\]'\"])?",
     re.IGNORECASE,
 )
@@ -156,7 +161,9 @@ _LINKABLE = re.compile(
 
 def _escape_inline(text: str) -> str:
     return (
-        text.replace("&", "&amp;")
+        text.replace("\\", "\\\\")
+        .replace("`", "\\`")
+        .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("|", "\\|")

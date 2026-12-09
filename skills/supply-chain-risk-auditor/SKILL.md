@@ -40,7 +40,7 @@ The scripts enforce two rules worth knowing before you read their output:
    back unassessable without it. Say so rather than fixing it silently.
 3. Collect, then render. Put outputs in a directory that git ignores inside the
    project, unless asked otherwise: for example `.dev/supply-chain/` once
-   `git check-ignore -q .dev` succeeds (if it does not, ask where to write). Not `/tmp`:
+   `git check-ignore -q .dev/` succeeds (keep the slash) (if it does not, ask where to write). Not `/tmp`:
    in an agentbox session `/tmp` vanishes when the session ends.
 
    ```sh
@@ -60,7 +60,11 @@ The scripts enforce two rules worth knowing before you read their output:
    Expect a few minutes for ~50 dependencies — several HTTP requests per dependency,
    more with many Go modules, and slower without authenticated `gh`. If `collect.py`
    exits non-zero, it is refusing to report — relay its message verbatim instead of
-   retrying or working around it.
+   retrying or working around it. A dependency locked from any host but
+   `registry.npmjs.org` or `pypi.org` (a private registry, and equally a mirror or proxy
+   such as Artifactory, Verdaccio or npmmirror: the URL cannot tell them apart) is
+   reported as non-registry and never looked up by name; say so when that is why
+   criteria are unassessable or the run measured nothing.
 4. Read `report.md` and `findings.json`. The report is the deliverable; the JSON carries
    the datum behind every verdict when you need to cite one.
 5. Add what the collector cannot, clearly separated from what it measured:

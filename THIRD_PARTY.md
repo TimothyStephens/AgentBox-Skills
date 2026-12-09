@@ -13,19 +13,23 @@ agentbox (cross-references, tools it needs, how it triggers).
 ## Vendoring policy
 
 - A vendored skill is a copy of the upstream skill **directory** at a pinned
-  commit: `SKILL.md` and every file beside it. No file is renamed or dropped.
-  An upstream bug that bites under agentbox is patched in place (decided
-  2026-11-30), and every such edit is listed under that skill's "Local
-  changes": what, why, and whether it is worth sending upstream.
+  commit: `SKILL.md` and every file beside it. No file is renamed, and none is
+  dropped except where a skill's "Local changes" records it (show-me's
+  `agents/openai.yaml`). An upstream bug that bites under agentbox is patched
+  in place (see docs/decisions.md, "Vendored skills are patched in place"), and
+  every such edit is listed under that skill's "Local changes": what, why, and
+  whether it is worth sending upstream.
 - The upstream licence file travels with the directory. Where upstream keeps it
   in the skill directory (`LICENSE.txt` in anthropics/skills) that file is the
   copy; otherwise the repository-root `LICENSE` at the same commit is copied in
   as `LICENSE`.
-- Downloaded content is untrusted data: it was read, not executed. No upstream
-  script was run to vendor or check anything here. On 2026-11-30 the scripts
-  patched in place (listed under each skill's local changes) were read in full
-  and then run, patched, in a scratch directory to reproduce the bugs they fix;
-  `tools/check.py` and `tests/run.sh` still never execute skill code.
+- Downloaded content is untrusted data: nothing was run to vendor it, and
+  `tools/check.py` never executes skill code. The scripts patched in place
+  (listed under each skill's local changes) are the exception: they were read
+  in full, then run in a scratch directory, unpatched and patched, to reproduce
+  the bugs they fix, and `tests/test_scripts.py` (run by `tests/run.sh`) runs
+  them in temporary directories to keep those fixes tested (see
+  docs/decisions.md, "Tests run the patched skill scripts").
 - Upstream was fetched on 2026-11-19 with `git clone --depth 1` (insecure-defaults:
   a blobless full clone, see its entry) and `git rev-parse HEAD` is the commit
   recorded below. "Commit date" is upstream's committer date for that sha.
@@ -57,6 +61,14 @@ directory. Patched on 2026-11-30:
    a run with some failures says its result is weak. Exit 1 (polluter found)
    and 0 (clean) are unchanged. A stdlib reproduction with a fake `npm`
    failed the three new cases before and passed after. Worth sending upstream: yes.
+2. **`find-polluter.sh` never tells the agent to delete a path that already
+   exists.** The refusal said "remove it and run again", while the script's own
+   example target was `'.git'`, which run from a repository root is the
+   repository itself. The refusal now says to check what the path is first, and
+   the example target is `'packages/core/.git'` (the case `root-cause-tracing.md`
+   describes). Worth sending upstream: yes.
+
+`tests/test_scripts.py` (`FindPolluter`) covers both changes with a stub `npm`.
 
 **Notes**
 
@@ -155,14 +167,18 @@ None. `SKILL.md` and `writing-good-tests.md` are byte-identical to upstream;
 
 **Local changes**
 
-`LICENSE.txt` and `SKILL.md` are byte-identical to upstream. Patched on 2026-11-30:
+`LICENSE.txt` and `SKILL.md` are byte-identical to upstream. The three modified
+files carry a notice saying so and pointing here (Apache-2.0 §4(b)). Patched on
+2026-11-30 (1 to 4) and 2026-12-09 (5 to 7):
 
 1. **`scripts/with_server.py`: the server's whole process group is stopped.**
    Upstream starts each server with `shell=True` and terminates only the shell;
    with dash as `/bin/sh` (the agentbox images), `cd x && npm run dev` leaves the
    real server running after cleanup, holding the port. Now each server starts
-   with `start_new_session=True` and cleanup sends SIGTERM to the group, then
-   SIGKILL to what is left after 5 s. Worth sending upstream: yes.
+   with `start_new_session=True`, stdin from `/dev/null` (in its own session a
+   server reading the terminal would stop, and `esbuild --watch` exits on EOF of
+   a closed pipe instead of waiting), and cleanup sends SIGTERM to the group,
+   then SIGKILL to what is left after 5 s. Worth sending upstream: yes.
 2. **`scripts/with_server.py`: readiness is the started server's.** Upstream
    accepted any listener on the port and kept waiting after the server had
    exited. Now a port already in use before start is refused, and an exited
@@ -176,10 +192,26 @@ None. `SKILL.md` and `writing-good-tests.md` are byte-identical to upstream;
    outputs go to `$OUTPUT_DIR` or a fresh `tempfile.mkdtemp()` directory**
    instead of `/mnt/user-data/outputs`, which exists only in Anthropic's hosted
    environment. Worth sending upstream: yes (the path is environment-specific).
+5. **`scripts/with_server.py`: SIGTERM and SIGHUP stop the servers too.** With
+   the servers in their own session (change 1), killing `with_server.py` (a
+   `timeout`, a closed terminal) skipped its cleanup and left the whole server
+   group running on the port. Both signals now run the same cleanup as a normal
+   end, and a second signal cannot cut it short. Worth sending upstream: yes,
+   with change 1.
+6. **`scripts/with_server.py`: a server must stay in the foreground.** A server
+   whose shell exits before its port is ready fails the run even with status 0
+   (one that daemonizes, like a default `nginx`), and the message now says why:
+   a daemon outside the process group could not be stopped at cleanup. See
+   docs/decisions.md, "with_server.py refuses daemonizing servers". Worth
+   sending upstream: yes, with change 2.
+7. **`scripts/with_server.py`: the docstring and `--help` state the contract**:
+   the busy-port refusal, the process group, stdin, the log files left in the
+   temp directory, and the foreground rule. Worth sending upstream: yes.
 
-A stdlib reproduction (compound server command orphaned, exited server, port
-already taken, more than 64 KiB of output) failed all four before and passed
-after; it is not part of this repository's tests, which never run skill code.
+`tests/test_scripts.py` (`WithServer`) covers changes 1, 2, 3, 5, 6 and 7: a
+compound server command stopped after the command and after SIGTERM/SIGHUP to
+`with_server.py`, a busy port, a server exiting non-zero and zero, more than
+64 KiB of output, and `--help`.
 
 **Notes**
 
@@ -315,14 +347,21 @@ modified copy stays CC-BY-SA-4.0, attributed to Trail of Bits):
    Now a top-level lockfile entry resolved from anywhere but
    `https://registry.npmjs.org/`, and a uv registry whose host is not
    `pypi.org`, are non-registry in both the direct and the lockfile readers.
-   Worth sending upstream: yes.
+   That includes a public registry's mirror or proxy (Artifactory, Verdaccio,
+   npmmirror): a URL cannot tell it from a private registry, so its packages
+   are unassessable, and a project that installs everything through one gets
+   the "measured nothing" refusal. See docs/decisions.md, "Mirrors count as
+   private registries in the auditor". Worth sending upstream: yes.
 2. **`scripts/render.py`: `_safe_text` escapes HTML and defuses autolinks.**
    It passed raw HTML and `<https://...>`/bare-URL/e-mail autolinks through, so
    registry-controlled text could hide report content, embed images or plant
-   live links. Now `&`, `<`, `>` are entity-escaped and URLs and e-mail
-   addresses go in code spans; the docstring and the comment in
-   `test_render.py` that called emphasis the worst case are corrected. Worth
-   sending upstream: yes.
+   live links. Now `&`, `<`, `>` are entity-escaped, URLs and e-mail
+   addresses (including domains with `_`) go in code spans, and backslashes and
+   backticks are escaped, so a value cannot cancel an escape (`\[` forging a
+   link) or pair with one of those code spans' backticks and leave a URL live.
+   A scheme or e-mail match starts only at the start of its character run, so
+   a long value is scanned in linear time (an unanchored pattern took seconds
+   on 16,000 letters). Worth sending upstream: yes.
 3. **`scripts/sources.py`: more transport failures read as unavailable, and
    deps.dev paths are percent-encoded.** `_open` let `http.client.HTTPException`
    (a truncated body, a garbled status line) and `ValueError` (a bad URL) escape
@@ -336,6 +375,9 @@ Tests for 1 to 3 were added to `scripts/test_collect.py`, `test_render.py` and
 `test_sources.py`. pytest is not installed in agentbox, so they have **not run
 under pytest**; they ran (with the upstream suites, 112 cases) under a small
 stdlib stand-in for the pytest API, failing before the change and passing after.
+The backslash, backtick, `_`-domain and linear-time cases of 2 are stdlib tests
+in this repository's `tests/test_scripts.py` (`RenderSafeText`), run by
+`tests/run.sh`.
 
 **Notes**
 
@@ -391,8 +433,10 @@ byte-identical to `skills/show-me` in `agentbox-profile-omp` at commit
    `open` is macOS-only and fails in an agentbox sandbox. Replaced with an
    instruction to save the file as `.dev/show-me/show-me-{description}.html`
    and hand the user that path. Since 2026-11-30 the model first runs
-   `git check-ignore -q .dev` and asks where to write when `.dev/` is not
-   gitignored (the text used to assert that it always is). Local only.
+   `git check-ignore -q .dev/` and asks where to write when `.dev/` is not
+   gitignored (the text used to assert that it always is). The trailing slash
+   matters: without it the check fails while `.dev` does not exist yet, even
+   under a `/.dev/` pattern. Local only.
 2. **A terminal note under `### guidance`**: Mermaid is source text in a
    terminal, so the plain-text views are preferred and a diagram that must be
    seen rendered belongs in the HTML file.

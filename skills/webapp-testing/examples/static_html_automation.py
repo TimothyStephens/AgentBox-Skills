@@ -1,3 +1,5 @@
+# Modified by agentbox from anthropics/skills (Apache-2.0); THIRD_PARTY.md,
+# "skills/webapp-testing", lists the changes.
 from playwright.sync_api import sync_playwright
 import os
 import tempfile

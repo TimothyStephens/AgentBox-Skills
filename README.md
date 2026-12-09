@@ -11,8 +11,10 @@ directories were copied byte-identically into all three profiles.
 .claude-plugin/plugin.json        the plugin manifest: name "agentbox"
 skills/<name>/SKILL.md            one directory per skill (plus any files it references)
 THIRD_PARTY.md                    provenance, licence and notes for every vendored skill
+docs/decisions.md                 choices with alternatives: what, why, what was rejected
 tools/check.py                    offline consistency check (standard library only)
-tests/run.sh                      tests for tools/check.py
+tests/run.sh                      tests for tools/check.py; also runs tests/test_scripts.py
+tests/test_scripts.py             stdlib tests for the patched vendored skill scripts
 ```
 
 The plugin's source is the repository root, the same shape as
@@ -124,10 +126,11 @@ extension_dir = "."
 Skills without `disable-model-invocation: true` are also listed to the model,
 which loads them when their description matches the task.
 
-**Not in lockdown.** A `lockdown` session (and one started with `--no-profile`
-or `profile = "off"`) loads no plugins, so none of these skills is there:
-`/agentbox:<skill>` and `/skill:<skill>` find nothing. Run them in a normal
-session.
+**Only with approvals off.** A session with approvals on (`lockdown`, or any
+preset that turns approvals on) loads no plugins, and neither does one started
+with `--no-profile` or `profile = "off"`; Pi refuses to start with approvals
+on at all. In those sessions none of these skills is there: `/agentbox:<skill>`
+and `/skill:<skill>` find nothing. Run them in a session with approvals off.
 
 The profiles' own `skills/` no longer hold copies of the shared skills: they
 were removed in the same change that added the `plugins.toml` entries
@@ -136,7 +139,8 @@ agent-specific skills live there now (see below).
 
 ## Updating
 
-1. Change skills here; run `bash tests/run.sh` (it runs `tools/check.py`);
+1. Change skills here; run `bash tests/run.sh` (it runs `tools/check.py` and
+   `tests/test_scripts.py`);
    commit and push.
 2. `ab profile install <agent> --resolve` (for each of `claude`, `omp`, `pi`)
    prints each entry's pin beside this repository's current HEAD. Or
@@ -164,7 +168,9 @@ loads.
   under agentbox. `tools/check.py` enforces the licence file and the sha,
   for `show-me` and `ub-mode` too.
 - Downloaded content is untrusted: read it, never run its scripts to vendor or
-  check it.
+  check it. The one exception is a script we patch in place: once read in
+  full, it is run in a scratch directory to reproduce the bug, and
+  `tests/test_scripts.py` keeps the fix tested.
 - A skill name must not collide with another skill here or in the profiles; a
   vendored file name that would collide is a reason to stop, not to rename.
 - ShareAlike: the Trail of Bits skills are CC-BY-SA-4.0; a modified copy must

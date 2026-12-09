@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Bisection script to find which test creates unwanted files/state
 # Usage: ./find-polluter.sh <file_or_dir_to_check> <test_pattern>
-# Example: ./find-polluter.sh '.git' 'src/**/*.test.ts'
+# Example: ./find-polluter.sh 'packages/core/.git' 'src/**/*.test.ts'
 
 set -e
 
 if [ $# -ne 2 ]; then
   echo "Usage: $0 <file_to_check> <test_pattern>"
-  echo "Example: $0 '.git' 'src/**/*.test.ts'"
+  echo "Example: $0 'packages/core/.git' 'src/**/*.test.ts'"
   exit 1
 fi
 
@@ -41,7 +41,9 @@ fi
 
 # Pollution that exists before any test runs makes every result meaningless.
 if [ -e "$POLLUTION_CHECK" ]; then
-  echo "❌ $POLLUTION_CHECK already exists before the first test; remove it and run again."
+  echo "❌ $POLLUTION_CHECK already exists before the first test, so no test can be shown to create it."
+  echo "   Do not delete it to make this run: check what it is first (a repository's own .git is not"
+  echo "   pollution). Remove it only if a test left it behind, or name a path that should not exist."
   exit 2
 fi
 

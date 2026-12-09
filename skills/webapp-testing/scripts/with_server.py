@@ -12,6 +12,22 @@ Usage:
       --server "cd backend && python server.py" --port 3000 \
       --server "cd frontend && npm run dev" --port 5173 \
       -- python test.py
+
+Behaviour:
+    A port already in use before start is refused (exit 1): readiness would be
+    measured against another process. Each server runs through the shell in its
+    own process group, with stdin from /dev/null and its output in
+    with_server-<port>-*.log in the temp directory ($TMPDIR, else /tmp); the log
+    path is printed and the files are left there. A server must stay in the
+    foreground: if its shell exits before the port is ready, even with status 0
+    (a server that daemonizes), the run fails with the log's last lines, since a
+    daemon outside the group could not be stopped. The exit status is the
+    command's, or 1 when a server failed to start. At the end, or on SIGTERM,
+    SIGHUP or Ctrl-C, each server's whole process group gets SIGTERM, then
+    SIGKILL after 5 s.
+
+Modified by agentbox from anthropics/skills (Apache-2.0); THIRD_PARTY.md,
+"skills/webapp-testing", lists the changes.
 """
 
 import os
@@ -35,8 +51,9 @@ def port_open(port):
 def is_server_ready(port, timeout=30, process=None):
     """Wait for server to be ready by polling the port.
 
-    Returns False as soon as `process` exits: a listener that appears after
-    that is not the server we started.
+    Returns False as soon as `process` exits, whatever its status: a server
+    that has left its process group could not be stopped afterwards.
+    See docs/decisions.md, "with_server.py refuses daemonizing servers".
     """
     start_time = time.time()
     while time.time() - start_time < timeout:
@@ -89,8 +106,19 @@ def stop(process, grace=5):
     process.wait()
 
 
+def exit_on_signal(signum, frame):
+    """Turn SIGTERM/SIGHUP into SystemExit, so main's cleanup runs."""
+    sys.exit(128 + signum)
+
+
 def main():
-    parser = argparse.ArgumentParser(description='Run command with one or more servers')
+    parser = argparse.ArgumentParser(
+        description='Run command with one or more servers',
+        epilog='A port already in use is refused. Each server runs in its own process group with '
+               'stdin from /dev/null and output logged to with_server-<port>-*.log in $TMPDIR (left '
+               'there). A server must stay in the foreground: one whose shell exits before its port '
+               'is ready fails the run. The whole group is stopped at the end, or on SIGTERM, '
+               'SIGHUP or Ctrl-C.')
     parser.add_argument('--server', action='append', dest='servers', required=True, help='Server command (can be repeated)')
     parser.add_argument('--port', action='append', dest='ports', type=int, required=True, help='Port for each server (must match --server count)')
     parser.add_argument('--timeout', type=int, default=30, help='Timeout in seconds per server (default: 30)')
@@ -122,6 +150,8 @@ def main():
             sys.exit(1)
 
     server_processes = []
+    signal.signal(signal.SIGTERM, exit_on_signal)
+    signal.signal(signal.SIGHUP, exit_on_signal)
 
     try:
         # Start all servers
@@ -149,7 +179,8 @@ def main():
             print(f"Waiting for server on port {server['port']}...")
             if not is_server_ready(server['port'], timeout=args.timeout, process=process):
                 if process.poll() is not None:
-                    why = f"Server exited with status {process.returncode} before port {server['port']} was ready"
+                    why = (f"Server exited with status {process.returncode} before port {server['port']} was ready"
+                           " (a server must stay in the foreground; one that daemonizes cannot be stopped)")
                 else:
                     why = f"Server failed to start on port {server['port']} within {args.timeout}s"
                 print(f"{why}. Last lines of {log_path}:\n{log_tail(log_path)}", file=sys.stderr)
@@ -165,6 +196,9 @@ def main():
         sys.exit(result.returncode)
 
     finally:
+        # A second signal must not cut the cleanup short.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
         # Clean up all servers
         print(f"\nStopping {len(server_processes)} server(s)...")
         for i, process in enumerate(server_processes):

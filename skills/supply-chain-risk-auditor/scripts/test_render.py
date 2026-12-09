@@ -347,9 +347,9 @@ def test_code_spans_stay_copyable_while_prose_is_escaped():
 
 
 def test_third_party_text_cannot_open_html_or_autolinks():
-    """agentbox local change: raw HTML and autolinks passed through _safe_text, so a
-    hostile value could hide report text (`<details>`), embed an image, or plant a live
-    link. Entities neutralise the HTML; URLs and e-mail addresses go in code spans."""
+    """agentbox local change: a hostile value cannot hide report text (`<details>`),
+    embed an image, or plant a live link. Entities neutralise the HTML; URLs and e-mail
+    addresses go in code spans."""
     art = artifact([make_dep()])
     art["notes"] = [
         "<img src=https://evil.example/x.png> <details> see <https://evil.example/a> "
